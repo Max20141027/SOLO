@@ -2,6 +2,11 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.6.1 (2026-11-28)
+- New: a "How to cite" page. SOLO now has a permanent reference number (a DOI at Zenodo), and the page gives the full reference for the version you are using, with a copy button and a BibTeX entry. The link is at the bottom of every page and in Settings.
+- Run records and saved dip summaries now carry the same "How to cite" line.
+- The README on GitHub shows pictures of the app and how to cite it.
+
 ## 0.6.0 (2026-11-28)
 - The first public version. SOLO's code is now open to everyone on GitHub. The one-line installs work from this version on, and SOLO updates itself from the public releases without a GitHub key.
 - Nothing changes inside SOLO since 0.5.13. The README now also names the site that the Ask SOLO model is downloaded from.

@@ -6,8 +6,11 @@ type: software
 authors:
   - given-names: Maxwell
     family-names: Gergely
-version: 0.6.0
+version: 0.6.1
 date-released: 2026-11-28
+doi: 10.5281/zenodo.24638536
+repository-code: "https://github.com/Max20141027/SOLO"
+url: "https://github.com/Max20141027/SOLO"
 license: MIT
 keywords:
   - TESS

@@ -99,7 +99,7 @@ function Checks({ tests }: { tests: TestRow[] }) {
   );
 }
 
-function summaryText(runId: string, d: CandidateDetail): string {
+function summaryText(runId: string, d: CandidateDetail, cite: string): string {
   const e = d.event;
   const r = d.record ?? {};
   const lines = [
@@ -120,7 +120,9 @@ function summaryText(runId: string, d: CandidateDetail): string {
   ];
   for (const [k, label] of [["run_started_utc", "Run started (UTC)"], ["run_solo_version", "SOLO version"], ["code_commit", "Code version"], ["settings_fingerprint", "Settings fingerprint"], ["vetting_rules", "Vetting rules"], ["exported_at_utc", "This file made (UTC)"]])
     if (r[k] !== null && r[k] !== undefined) lines.push(`${label.padEnd(22)}${r[k]}`);
-  lines.push("", "Please credit SOLO (Maxwell Gergely) for any candidate found with it.", "");
+  lines.push("", "Please credit SOLO (Maxwell Gergely) for any candidate found with it.");
+  if (cite) lines.push(`How to cite: ${cite}`);
+  lines.push("");
   return lines.join("\n");
 }
 
@@ -144,6 +146,7 @@ export default function Dip() {
   const siblings = useLoad(() => api.candidates(runId), [runId]);
   const ratings = useLoad(() => api.ratings(runId), [runId]);
   const log = useLoad(() => api.log(), []);
+  const cite = useLoad(() => api.cite(), []);
   const [zoom, setZoom] = useState(false);
   const [busy, setBusy] = useState(false);
   const noteRef = useRef<HTMLTextAreaElement>(null);
@@ -206,7 +209,7 @@ export default function Dip() {
         }
         actions={
           <>
-            {!PREVIEW && <button className="btn" onClick={() => saveText(`SOLO_TIC${e.tic_id}_S${e.sector}.txt`, summaryText(runId, d))}>Save summary</button>}
+            {!PREVIEW && <button className="btn" onClick={() => saveText(`SOLO_TIC${e.tic_id}_S${e.sector}.txt`, summaryText(runId, d, cite.data?.text ?? ""))}>Save summary</button>}
             <div className="seg" role="group" aria-label="Step through dips">
               <button onClick={() => go(-1)} disabled={pos <= 0} title="Previous (k)">←</button>
               <button className="num pointer-events-none" tabIndex={-1}>{pos >= 0 ? `${pos + 1} / ${order.length}` : "–"}</button>

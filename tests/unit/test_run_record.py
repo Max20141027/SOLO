@@ -39,5 +39,6 @@ def test_record_reads_provenance_and_vetting_and_holds_no_paths(tmp_path: Path) 
     text = run_record_text(record, comment="# ")
     assert "Code had unsaved local changes: no" in text
     assert "not proof" in text and "credit SOLO" in text
+    assert "How to cite: Gergely, M." in text and "https://doi.org/10.5281/zenodo." in text
     assert str(tmp_path) not in text
     assert all(line.startswith("# ") for line in text.splitlines())

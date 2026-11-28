@@ -167,7 +167,7 @@ export default function Settings() {
             <p className="mt-2 text-xs text-muted">
               SOLO runs only on this computer. It has no accounts and sends none of your results anywhere. It downloads public
               TESS data from NASA when you start a search, and asks GitHub whether there is a newer SOLO. Please credit SOLO
-              (Maxwell Gergely) for any candidate found with it.
+              (Maxwell Gergely) for any candidate found with it: <Link className="link" to="/cite">how to cite SOLO</Link>.
             </p>
           </section>
         </div>

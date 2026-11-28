@@ -4,9 +4,11 @@
 transit dips in NASA TESS light curves, with vetting checks and a local app for
 looking at the results.
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24638536.svg)](https://doi.org/10.5281/zenodo.24638536)
+
 > **Please credit SOLO.** If you find a candidate with SOLO, please credit
 > "SOLO (Maxwell Gergely)" when you report or publish it. See
-> [CITATION.cff](CITATION.cff).
+> [How to cite](#how-to-cite).
 
 A planet on a long orbit may cross its star only once while TESS is watching.
 Most searches need two or more dips, so they miss these. SOLO looks for the
@@ -231,6 +233,19 @@ npm run build      # writes the page into solo/app/web
 uv sync --extra app --extra fit
 uv run pytest          # tests that need the internet are skipped
 ```
+
+## How to cite
+
+If SOLO helped you find or check a candidate, please cite it:
+
+> Gergely, M. (2026). SOLO: Single-transit Orbit Locator for Overlooked planets
+> [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24638536
+
+Add the version you used, for example "(Version 0.6.1)" after the title. The
+number is a DOI and always leads to the newest version. In the app, the
+**How to cite** link at the bottom of every page gives the full line for your
+version and a BibTeX entry. On GitHub, the "Cite this repository" button reads
+[CITATION.cff](CITATION.cff).
 
 ## Licence and credits
 

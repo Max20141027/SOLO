@@ -12,6 +12,7 @@ import Computer from "./pages/Computer";
 import Settings from "./pages/Settings";
 import Changelog from "./pages/Changelog";
 import Downloads from "./pages/Downloads";
+import Cite from "./pages/Cite";
 import Report from "./pages/Report";
 import Models from "./pages/Models";
 import Tests from "./pages/Tests";
@@ -42,6 +43,7 @@ export default function App() {
             <Route path="changelog" element={<Changelog />} />
             <Route path="whats-new" element={<Navigate replace to="/changelog" />} />
             <Route path="downloads" element={<Downloads />} />
+            <Route path="cite" element={<Cite />} />
             <Route path="report" element={<Report />} />
             <Route path="*" element={<p className="text-muted">There's no page here.</p>} />
           </Route>

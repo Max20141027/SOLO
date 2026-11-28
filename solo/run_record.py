@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import solo
+from solo.citation import citation
 
 if TYPE_CHECKING:
     from solo.io.rundir import RunDir
@@ -85,4 +86,5 @@ def run_record_text(record: dict[str, Any], *, comment: str = "") -> str:
                 value = "yes" if value else "no"
             lines.append(f"{comment}{label}: {value}")
     lines.append(f"{comment}Please credit SOLO (Maxwell Gergely) for any candidate found with it.")
+    lines.append(f"{comment}How to cite: {citation(record.get('exported_by_solo_version'))}")
     return "\n".join(lines) + "\n"

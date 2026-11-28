@@ -117,6 +117,26 @@ def test_bug_report_hides_folders_and_only_opens_solo_links(
     assert client.post("/api/open", json={"url": "https://evil.example/"}).status_code == 422
 
 
+def test_how_to_cite_gives_one_reference_everywhere(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from solo import __version__
+    from solo.citation import DOI, DOI_URL, bibtex, citation
+
+    c = client.get("/api/cite").json()
+    assert c["text"] == citation() and c["bibtex"] == bibtex()
+    assert c["doi"] == DOI and c["url"] == DOI_URL == f"https://doi.org/{DOI}"
+    assert f"(Version {__version__})" in c["text"] and c["text"].endswith(DOI_URL)
+    assert f"doi       = {{{DOI}}}" in c["bibtex"]
+    # The page's link to the DOI opens in the normal browser; look-alikes do not.
+    opened: list[str] = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    assert client.post("/api/open", json={"url": DOI_URL}).json() == {"opened": True}
+    assert client.post("/api/open", json={"url": DOI_URL + "x"}).status_code == 422
+    assert client.post("/api/open", json={"url": "https://doi.org/10.1/evil"}).status_code == 422
+    assert opened == [DOI_URL]
+
+
 def test_planet_models_and_fake_planet_pages(client: TestClient, tmp_path: Path) -> None:
     import pandas as pd
     from solo.app.jobs import build_args

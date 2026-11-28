@@ -121,6 +121,8 @@ export type Downloads = {
   checked: string;
 };
 
+export type Cite = { text: string; bibtex: string; doi: string; url: string; version: string };
+
 export type MlRow = {
   event_id: string; tic_id: number; sector?: number; t0?: number; duration_h?: number; measured_duration_h?: number | null;
   depth_ppm?: number; snr_emp?: number; m1_score?: number | null; m2_score?: number | null; m1_rank?: number;
@@ -275,6 +277,7 @@ export const api = {
   changelog: () => get<{ current: string; entries: ChangeEntry[] }>("/api/changelog"),
   update: () => get<UpdateStatus>("/api/update"),
   downloads: () => get<Downloads>("/api/downloads"),
+  cite: () => get<Cite>("/api/cite"),
   runMl: (id: string) => get<RunMl>(`/api/runs/${encodeURIComponent(id)}/ml`),
   injections: () => get<InjectionRun[]>("/api/injections"),
   dipBrief: (run: string, ev: string) => get<DipBrief>(`/api/runs/${encodeURIComponent(run)}/candidates/${encodeURIComponent(ev)}/brief`),

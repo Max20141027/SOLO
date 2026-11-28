@@ -26,6 +26,7 @@ from solo.app.phase4 import injection_detail, list_injections, ml_for_run, ml_ro
 from solo.app.settings import app_home, load_settings, save_settings
 from solo.app.store import MAX_POINTS, RunStore, clean
 from solo.app.updater import UPDATE_REPO, UpdateManager, local_changelog
+from solo.citation import DOI, DOI_URL, bibtex, citation
 from solo.config import load_config
 from solo.logging import ResearchLog
 from solo.run_record import run_record, run_record_text
@@ -396,11 +397,23 @@ def create_app(
             "repo": UPDATE_REPO,
         }
 
+    @app.get("/api/cite")
+    def cite() -> dict[str, Any]:
+        """How to cite SOLO: the same reference the run records and summaries carry."""
+        return {
+            "text": citation(),
+            "bibtex": bibtex(),
+            "doi": DOI,
+            "url": DOI_URL,
+            "version": __version__,
+        }
+
     @app.post("/api/open")
     def open_link(body: dict[str, str]) -> dict[str, bool]:
         """Open a SOLO GitHub page in the normal browser (not inside SOLO's window)."""
         url = str(body.get("url", ""))
-        if not url.startswith(f"https://github.com/{UPDATE_REPO}/"):
+        own = url.startswith(f"https://github.com/{UPDATE_REPO}/") or url == DOI_URL
+        if not own:
             raise HTTPException(status_code=422, detail="SOLO only opens its own GitHub pages")
         import webbrowser
 

@@ -102,6 +102,7 @@ export function Shell() {
       </main>
       <footer className="border-t border-line px-4 py-2 text-center text-2xs text-faint">
         <Link className="hover:text-accent" to="/changelog">SOLO {health.data?.version ?? ""}</Link> · runs only on this computer and sends none of your results anywhere · please credit SOLO (Maxwell Gergely) for any candidate found with it ·{" "}
+        <Link className="hover:text-accent" to="/cite">How to cite</Link> ·{" "}
         <button className="hover:text-accent" onClick={() => setTour(true)}>Tour</button> ·{" "}
         <Link className="hover:text-accent" to="/report">Report a problem</Link>
         {owner && <> · <Link className="hover:text-accent" to="/downloads">Downloads</Link></>}
