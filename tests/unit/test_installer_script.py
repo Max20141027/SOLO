@@ -1,9 +1,18 @@
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
-NSI = Path(__file__).resolve().parents[2] / "install" / "windows" / "solo-setup.nsi"
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+WINDOWS = REPO / "install" / "windows"
+NSI = WINDOWS / "solo-setup.nsi"
+GET_SOLO = WINDOWS / "get-solo.ps1"
+UNINSTALL = WINDOWS / "uninstall.ps1"
 
 
 def _defines() -> dict[str, str]:
@@ -26,3 +35,86 @@ def test_the_last_page_of_setup_can_start_solo() -> None:
     assert "launcher.py" in launch
     assert '"' not in launch.replace('$\\"', "")
     assert launch.count('$\\"') == 2
+
+
+def test_the_one_line_install_is_plain_text_with_two_blanks_to_fill() -> None:
+    # `irm ... | iex` hands the file over as text: a byte-order mark or a non-ASCII
+    # letter at the start would break the very first line on Windows PowerShell 5.1.
+    raw = GET_SOLO.read_bytes()
+    assert raw.isascii()
+    text = raw.decode("ascii")
+    assert text.count("@VERSION@") == 1
+    assert text.count("@SHA256@") == 1
+    # `exit` would close the PowerShell window the line was pasted into.
+    code = [line.split("#")[0] for line in text.splitlines()]
+    assert not any(re.search(r"\bexit\b", line) for line in code)
+
+
+def test_the_one_line_install_sets_solo_up_the_way_setup_does() -> None:
+    nsi = NSI.read_text(encoding="utf-8")
+    ps1 = GET_SOLO.read_text(encoding="ascii")
+    options = r"sync --project .*?(--frozen[^'\r\n]*)"
+    from_setup = re.search(options, nsi)
+    from_script = re.search(options, ps1)
+    assert from_setup and from_script
+    assert from_setup.group(1).strip() == from_script.group(1).strip()
+    for setting in re.findall(r'"(UV_[A-Z_]+)"', nsi):
+        assert setting in ps1
+    python = r"python\cpython-3.12-windows-x86_64-none\pythonw.exe"
+    assert python in nsi and python in ps1
+    for shortcut in ("SOLO.lnk", "SOLO (example stars).lnk"):
+        assert shortcut in nsi and shortcut in ps1
+    assert r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SOLO" in ps1
+
+
+def test_the_release_build_fills_and_ships_the_one_line_install() -> None:
+    build = (WINDOWS / "build_installer.sh").read_text(encoding="utf-8")
+    assert "s/@VERSION@/$version/" in build and "s/@SHA256@/$sum/" in build
+    assert "app uv.exe solo.ico uninstall.ps1" in build
+    release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "install/windows/build/get-solo.ps1" in release
+    assert "SOLO-$v-windows-files.zip" in release
+    ps1 = GET_SOLO.read_text(encoding="ascii")
+    assert "SOLO-$version-windows-files.zip" in ps1
+
+
+def _run_uninstall(folder: Path) -> None:
+    shutil.copy(UNINSTALL, folder / "uninstall.ps1")
+    subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(folder / "uninstall.ps1"),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the uninstall script is Windows PowerShell")
+def test_uninstall_removes_a_trial_install_and_nothing_else(tmp_path: Path) -> None:
+    home = tmp_path / "SOLO trial"
+    for folder in ("app", "env/Scripts", "python", "shortcuts"):
+        (home / folder).mkdir(parents=True)
+    for file in ("uv.exe", "solo.ico", "trial", "app/pyproject.toml", "env/Scripts/x.txt"):
+        (home / file).write_text("x", encoding="ascii")
+    (home / "shortcuts" / "SOLO.lnk").write_text("x", encoding="ascii")
+    (home / "my notes.txt").write_text("mine", encoding="ascii")
+    _run_uninstall(home)
+    assert sorted(p.name for p in home.iterdir()) == ["my notes.txt"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the uninstall script is Windows PowerShell")
+def test_uninstall_leaves_a_folder_that_is_not_a_solo_install_alone(tmp_path: Path) -> None:
+    home = tmp_path / "not solo"
+    (home / "app").mkdir(parents=True)
+    (home / "env").mkdir()
+    (home / "trial").write_text("x", encoding="ascii")
+    (home / "app" / "keep.txt").write_text("mine", encoding="ascii")
+    _run_uninstall(home)
+    assert (home / "app" / "keep.txt").read_text(encoding="ascii") == "mine"
+    assert (home / "env").is_dir()

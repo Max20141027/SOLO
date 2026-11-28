@@ -123,6 +123,8 @@ Section "Uninstall"
     Delete "$INSTDIR\uv.exe"
     Delete "$INSTDIR\solo.ico"
     Delete "$INSTDIR\Uninstall SOLO.exe"
+    ; Left by the one-line install (get-solo.ps1) if that was used here before.
+    Delete "$INSTDIR\uninstall.ps1"
     RMDir "$INSTDIR"
   ${EndIf}
 SectionEnd

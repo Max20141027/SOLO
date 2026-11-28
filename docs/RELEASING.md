@@ -5,6 +5,9 @@ Notes for whoever publishes a SOLO release.
 ## What is in place
 - Windows installer (`install/windows/build_installer.sh`), Mac and Linux install
   script (`install/install.sh`).
+- Windows one-line install (`install/windows/get-solo.ps1`): the same build packs the
+  files it downloads and fills in the version and their checksum. With no Setup file
+  there is no "Windows protected your PC" box. It only works from a public release.
 - Mac drag-to-Applications app (`install/mac/build_app.sh`, makes a .dmg on a Mac) and
   Linux AppImage (`install/linux/build_appimage.sh`). Both set SOLO up the first time
   they open, with no Terminal.
@@ -28,7 +31,7 @@ Notes for whoever publishes a SOLO release.
    `git tag v1.0.0 && git push origin v1.0.0`.
 3. The release workflow checks the tag, version and changelog agree, builds
    `SOLO-Setup-<v>-windows.zip`, `SOLO-<v>-mac.dmg`, `SOLO-<v>-x86_64.AppImage`,
-   `SOLO-<v>-mac-linux.zip` and `SHA256SUMS.txt`, and
-   publishes the release.
+   `SOLO-<v>-mac-linux.zip`, `get-solo.ps1` with `SOLO-<v>-windows-files.zip` (the
+   one-line install) and `SHA256SUMS.txt`, and publishes the release.
 4. Everyone's SOLO, including copies with no GitHub key, then updates from releases.
    The owner's Downloads page counts each download.

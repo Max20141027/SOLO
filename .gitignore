@@ -46,3 +46,4 @@ ignore_list.local
 .preview-build/
 install/windows/build/
 install/windows/*.exe
+install/windows/*.zip

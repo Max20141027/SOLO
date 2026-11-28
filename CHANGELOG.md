@@ -2,6 +2,10 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.5.11 (2026-11-28)
+- New: a one-line install for Windows. Open PowerShell, paste one line from the README and press Enter. It sets SOLO up exactly as Setup does (same folder, own Python, Start menu and desktop shortcuts, an entry under Settings > Apps), but with no Setup file, so Windows has nothing to show its blue "Windows protected your PC" box for. It checks its download against the release's checksum, tries again by itself when a part is blocked for a moment, and refuses to run while SOLO is open. Pasting the line again repairs an install. It works once a public release exists.
+- Nothing changes inside SOLO itself.
+
 ## 0.5.10 (2026-11-28)
 - New: on a small disk you can lower the free space SOLO always keeps on the data drive (50 GB) by setting `SOLO_DISK_FLOOR_GB` before starting SOLO, for example to `10`. Until now every download was refused on a drive with less than 50 GB free, however small the download.
 - SOLO's own tests now pass on GitHub's test machines, which have small disks and write help text with colour codes. Nothing else changes inside SOLO.

@@ -82,6 +82,8 @@ jobs:
           mkdir -p dist
           cp "install/linux/build/SOLO-$v-x86_64.AppImage" dist/
           (cd install/windows && zip -q "../../dist/SOLO-Setup-$v-windows.zip" "SOLO-Setup-$v.exe")
+          # The one-line install for Windows: its script and the files it downloads.
+          cp "install/windows/SOLO-$v-windows-files.zip" install/windows/build/get-solo.ps1 dist/
           git archive --format=zip --prefix="SOLO-$v/" -o "dist/SOLO-$v-mac-linux.zip" HEAD
           (cd dist && sha256sum * > SHA256SUMS.txt)
 

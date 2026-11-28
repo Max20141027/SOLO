@@ -26,13 +26,24 @@ data, so use a drive with room.
 
 Get the files from the [releases page](https://github.com/Max20141027/SOLO/releases).
 
-**Windows:** unzip `SOLO-Setup-<version>-windows.zip` and run
-`SOLO-Setup-<version>.exe`. It installs SOLO for your user only (no
-administrator rights), sets up its own Python, and adds SOLO to the Start menu
-and the desktop. Uninstall it from Settings > Apps; your data folder and
-settings stay. The installer is not code-signed yet, so Windows shows a blue
-"Windows protected your PC" box: choose **More info**, then **Run anyway**. See
-[Known limits](#known-limits) if Windows blocks it outright.
+**Windows, with one line:** open PowerShell (press Start, type `PowerShell`,
+press Enter), paste this line and press Enter:
+
+```powershell
+irm https://github.com/Max20141027/SOLO/releases/latest/download/get-solo.ps1 | iex
+```
+
+It installs SOLO for your user only (no administrator rights), sets up its own
+Python, adds SOLO to the Start menu and the desktop, and opens it. There is no
+Setup file this way, so Windows has nothing to show its blue "Windows protected
+your PC" box for. Paste the line again to repair SOLO. Uninstall it from
+Settings > Apps; your data folder and settings stay.
+
+**Windows, with Setup:** unzip `SOLO-Setup-<version>-windows.zip` and run
+`SOLO-Setup-<version>.exe`. It installs the same thing in the same place. The
+installer is not code-signed yet, so Windows shows the blue box: choose
+**More info**, then **Run anyway**. If Windows blocks it outright (see
+[Known limits](#known-limits)), use the one line above instead.
 
 **macOS:** open `SOLO-<version>-mac.dmg` and drag SOLO into Applications. The
 first time, right-click SOLO and choose **Open** (newer macOS: System Settings >
@@ -110,13 +121,15 @@ the folder in the `SOLO_DATA_DIR` environment variable.
 
 ## Known limits
 
-- **Unsigned installers.** Windows and macOS warn about SOLO because its
-  installers are not code-signed yet. On Windows 11 with **Smart App Control**
-  switched on, Windows may refuse the installer, or now and then block one of
-  SOLO's parts with "An Application Control policy has blocked this file". The
-  block comes and goes: waiting a minute and trying again has always worked in
-  our tests. SOLO's updater retries by itself and keeps the old version if an
-  update cannot be installed.
+- **Unsigned installers.** Windows and macOS warn about SOLO's installer files
+  because they are not code-signed yet. On Windows the one-line install has no
+  installer file and avoids the warning. On Windows 11 with **Smart App
+  Control** switched on, Windows may refuse the Setup program outright (use the
+  one line instead), and now and then it blocks one of SOLO's parts with "An
+  Application Control policy has blocked this file". That block comes and goes:
+  waiting a minute and trying again has always worked in our tests. The
+  one-line install and SOLO's updater try again by themselves, and the updater
+  keeps the old version if an update cannot be installed.
 - **Free disk space.** SOLO always leaves 50 GB of the data drive free, and
   refuses any download that would go below that, even a small one. On a small
   disk, lower the amount by setting the environment variable

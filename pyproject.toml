@@ -1,6 +1,6 @@
 [project]
 name = "solo-tess"
-version = "0.5.10"
+version = "0.5.11"
 description = "SOLO: Single-transit Orbit Locator for Overlooked planets - a single-event transit search pipeline for NASA TESS"
 requires-python = ">=3.12,<3.14"
 license = { file = "LICENSE" }
