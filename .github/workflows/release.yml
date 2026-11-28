@@ -287,6 +287,39 @@ jobs:
           cmd.exe /c $command
           if (Test-Path $trial) { throw "The uninstall left $trial behind" }
 
+      - name: One-line install the normal way, SOLO opens by itself, and the Apps entry removes it
+        shell: powershell
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart("v")
+          $env:SOLO_SETUP_TRIAL = $null
+          $env:SOLO_SETUP_ZIP = (Resolve-Path "dl\SOLO-$v-windows-files.zip").Path
+          $env:SOLO_APP_HOME = Join-Path $env:RUNNER_TEMP "solo home 1"
+          $env:SOLO_DATA_DIR = Join-Path $env:RUNNER_TEMP "solo data 1"
+          Get-Content -Raw dl\get-solo.ps1 | Invoke-Expression
+          $home1 = Join-Path $env:LOCALAPPDATA "Programs\SOLO"
+          $health = $null
+          foreach ($i in 1..90) {
+            try { $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/health" -TimeoutSec 3; break } catch { Start-Sleep -Seconds 2 }
+          }
+          if (-not $health -or $health.version -ne $v) { throw "SOLO did not open by itself as version $v" }
+          $shell = New-Object -ComObject WScript.Shell
+          $programs = $shell.SpecialFolders.Item("Programs")
+          $desktop = $shell.SpecialFolders.Item("Desktop")
+          $links = (Join-Path $programs "SOLO.lnk"), (Join-Path $programs "SOLO (example stars).lnk"), (Join-Path $desktop "SOLO.lnk")
+          foreach ($need in $links) {
+            if (-not (Test-Path -LiteralPath $need)) { throw "The one-line install did not make $need" }
+          }
+          $apps = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SOLO"
+          $entry = Get-ItemProperty $apps
+          if ($entry.DisplayVersion -ne $v) { throw "The Apps entry says version $($entry.DisplayVersion), not $v" }
+          Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.ExecutablePath -like "$home1\*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Start-Sleep -Seconds 3
+          cmd.exe /c $entry.UninstallString
+          foreach ($gone in @($home1, $apps) + $links) {
+            if (Test-Path -LiteralPath $gone) { throw "The uninstall left $gone behind" }
+          }
+          $global:LASTEXITCODE = 0
+
       - name: The Setup file installs SOLO, SOLO opens, and Setup's uninstaller removes it
         shell: powershell
         run: |

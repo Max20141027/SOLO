@@ -2,6 +2,9 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.5.13 (2026-11-28)
+- The test that every release goes through now also runs the Windows one-line install the normal way: into the real folder, with the Start menu and desktop shortcuts and the entry under Settings > Apps. It checks that SOLO opens by itself and that the Apps entry removes everything again. Nothing changes inside SOLO.
+
 ## 0.5.12 (2026-11-28)
 - New: a one-line install for macOS and Linux, like the Windows one. Paste one line from the README into a terminal. It checks its download against the release's checksum and then runs SOLO's own install script.
 - Honest about which computers SOLO runs on: Windows 10 or 11, Macs with an Apple chip and macOS 14 or newer, and Linux on 64-bit Intel or AMD computers. On an Intel Mac, on macOS 13 or older, and on ARM computers such as a Raspberry Pi, two parts SOLO needs do not exist, and the set-up used to fail there with a long error. It now says so in one plain sentence before anything is downloaded. The README said "macOS 11 or newer", which was wrong.
