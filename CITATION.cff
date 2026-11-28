@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you find a transit candidate with SOLO, or use SOLO in your work, please credit it as below."
+title: "SOLO: Single-transit Orbit Locator for Overlooked planets"
+abstract: "A single-event transit search pipeline for NASA TESS light curves, with a local app for browsing results."
+type: software
+authors:
+  - given-names: Maxwell
+    family-names: Gergely
+version: 0.5.8
+date-released: 2026-11-28
+license: MIT
+keywords:
+  - TESS
+  - exoplanets
+  - single transits
+  - astronomy

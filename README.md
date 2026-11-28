@@ -1,0 +1,176 @@
+# SOLO
+
+**Single-transit Orbit Locator for Overlooked planets**: a search for single
+transit dips in NASA TESS light curves, with vetting checks and a local app for
+looking at the results.
+
+> **Please credit SOLO.** If you find a candidate with SOLO, please credit
+> "SOLO (Maxwell Gergely)" when you report or publish it. See
+> [CITATION.cff](CITATION.cff).
+
+A planet on a long orbit may cross its star only once while TESS is watching.
+Most searches need two or more dips, so they miss these. SOLO looks for the
+single dips, then runs checks that throw out the usual false alarms: spacecraft
+effects, asteroids, nearby stars, eclipsing pairs and stars that vary.
+
+**What SOLO finds is a candidate, never a discovery.** A dip that passes every
+check still needs a second look: another dip, another telescope, an astronomer's
+opinion.
+
+## Install
+
+SOLO needs Windows 10 or 11, macOS 11 or newer, or Linux, and an internet
+connection. Setting it up downloads about 300 MB (Python and the science
+packages). Searching one whole TESS sector downloads about 26 GB of public NASA
+data, so use a drive with room.
+
+Get the files from the [releases page](https://github.com/Max20141027/SOLO/releases).
+
+**Windows:** unzip `SOLO-Setup-<version>-windows.zip` and run
+`SOLO-Setup-<version>.exe`. It installs SOLO for your user only (no
+administrator rights), sets up its own Python, and adds SOLO to the Start menu
+and the desktop. Uninstall it from Settings > Apps; your data folder and
+settings stay. The installer is not code-signed yet, so Windows shows a blue
+"Windows protected your PC" box: choose **More info**, then **Run anyway**. See
+[Known limits](#known-limits) if Windows blocks it outright.
+
+**macOS:** open `SOLO-<version>-mac.dmg` and drag SOLO into Applications. The
+first time, right-click SOLO and choose **Open** (newer macOS: System Settings >
+Privacy & Security > **Open Anyway**), because the app is not signed by Apple
+yet. The first start sets SOLO up and takes a few minutes.
+
+**Linux:** make `SOLO-<version>-x86_64.AppImage` executable and run it. The
+first start sets SOLO up and adds it to the apps menu.
+
+**macOS and Linux, from a terminal:** unzip `SOLO-<version>-mac-linux.zip`, open
+a terminal in that folder and run `sh install/install.sh`. Remove it with
+`sh install/install.sh --uninstall`.
+
+**From the source (any system):** you need [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/Max20141027/SOLO.git
+cd SOLO
+uv sync --extra app
+uv run solo app --demo      # the app with made-up example stars
+```
+
+## First steps
+
+**In the app.** Open SOLO and follow the tour. On the **Search** page pick a
+sector, put `200` in **Only the brightest** for a first try (a few minutes
+instead of a few hours), and press Start. SOLO shows the download size and waits
+for your OK. When the checks finish, open the run and step through the dips.
+
+**In a terminal.** The same steps, one command each:
+
+```bash
+uv run solo fetch --sector 1 --limit 200             # download 200 light curves (about 400 MB)
+uv run solo sector --sector 1 --limit 200 --run-id first_try
+uv run solo vet --run-id first_try                   # run the vetting checks
+uv run solo report --run-id first_try                # write tables and figures
+uv run solo app                                      # look at the results in your browser
+```
+
+Other useful commands:
+
+```bash
+uv run solo search --tic 261136679 --sectors 1   # a quick look at one star (search only, no checks)
+uv run solo status --run-id first_try            # where a run has got to
+uv run solo-desktop                              # the app in its own window
+uv run solo --help                               # every command
+```
+
+The checks download a "pixel file" for each star that still has a dip standing.
+Most are about 50 MB, but a very bright star's can be over 1 GB, and "only the
+brightest" picks exactly those stars. SOLO stops at a limit instead of filling
+your disk: 2 GB for `solo vet` (change it with `--max-download-gb`) and 8 GB in
+the app. To carry on with a higher limit:
+`uv run solo vet --run-id first_try --resume --max-download-gb 8`.
+
+Add `--data-dir <folder>` to any command to choose where downloads and runs go.
+Without it SOLO uses `C:\SOLO_data` on Windows and `~/solo_data` elsewhere, or
+the folder in the `SOLO_DATA_DIR` environment variable.
+
+## What SOLO does on your computer and online
+
+- It reads and writes only in the data folder you choose, plus a small folder
+  for its own settings and job list.
+- The app listens on `127.0.0.1` only, so other computers cannot open it.
+- There are no accounts and no tracking. Your results, ratings and notes stay on
+  your computer.
+- It downloads public data and looks stars up in public catalogues, straight
+  from your computer: NASA's MAST archive, MIT's TESS pages, the NASA Exoplanet
+  Archive and ExoFOP, Gaia, SIMBAD and VizieR, and the asteroid services at
+  IMCCE and NASA JPL. Those services see your internet address and which stars
+  you ask about, as with any website.
+- It asks GitHub whether a newer SOLO exists and asks you before installing it.
+- "Report a problem" opens a GitHub page with the report filled in. Nothing is
+  sent until you press the button there, and reports on GitHub are public.
+
+## Known limits
+
+- **Unsigned installers.** Windows and macOS warn about SOLO because its
+  installers are not code-signed yet. On Windows 11 with **Smart App Control**
+  switched on, Windows may refuse the installer, or now and then block one of
+  SOLO's parts with "An Application Control policy has blocked this file". The
+  block comes and goes: waiting a minute and trying again has always worked in
+  our tests. SOLO's updater retries by itself and keeps the old version if an
+  update cannot be installed.
+- **Planet models.** The two "planet models" that give dips a second opinion
+  are separate files that are not part of this repository yet. Without them
+  SOLO works as usual and the Planet models page stays empty.
+- **Ask SOLO** needs a one-time 2.8 GB download and can be wrong. Everything
+  else works without it.
+- **Local asteroid check.** `solo asteroids` and `solo vet --asteroids local`
+  need the extra package `kete` (`uv pip install kete`). The default asteroid
+  check uses a web service and needs nothing extra.
+- **Tested on** Windows 11 and Ubuntu (WSL) with Python 3.12. The macOS app and
+  the Linux AppImage are built automatically and have had less testing.
+- **Two-minute data only.** SOLO searches the TESS 2-minute light curves from
+  the SPOC pipeline. Stars that only have full-frame data are not searched.
+- **False alarms.** Most dips that pass the checks are still not planets. The
+  fake-planet tests (`solo inject`) show what SOLO can and cannot find.
+
+## Run record
+
+Every report writes a `RUN_RECORD.txt` next to its results: the SOLO version,
+the code commit, when the run started, a fingerprint of the settings and the
+vetting rules used. The app adds the same record to its exports. It helps show
+when and how a result was made, but it is not proof on its own, since files on
+your own computer can be edited.
+
+## Private skip list
+
+To make your copy of SOLO skip some stars (for example ones you are already
+following up), put their TIC numbers, one per line, in a file called
+`ignore_list.local` in your data folder or next to the code, or point the
+`SOLO_IGNORE_LIST` environment variable at a file. Git ignores `*.local`
+files, so the list never goes into the repository.
+
+## Building the app's web page
+
+The page lives in `web/` (React, TypeScript, Vite, Tailwind, Plotly):
+
+```bash
+cd web
+npm ci
+npm run build      # writes the page into solo/app/web
+```
+
+## Tests
+
+```bash
+uv sync --extra app --extra fit
+uv run pytest          # tests that need the internet are skipped
+```
+
+## Licence and credits
+
+SOLO is under the MIT licence. See [LICENSE](LICENSE). It builds on other
+people's software, data and services, listed with their licences in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). One of them, the transit
+model `batman`, is under the GNU GPL version 3.
+
+This work uses data collected by NASA's TESS mission, obtained from the MAST
+archive at the Space Telescope Science Institute.

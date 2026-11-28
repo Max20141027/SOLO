@@ -1,0 +1,168 @@
+schema_version: 1
+
+data:
+  data_dir: null
+  author_priority: ["SPOC", "TESS-SPOC", "QLP", "TGLC", "GSFC-ELEANOR-LITE"]
+  cadence_s: 120
+  flux_column: pdcsap_flux
+  max_concurrent_downloads: 4
+  retry_max: 6
+  retry_base_s: 2.0
+  fetch_missing: true
+  max_auto_download_gb: 2.0
+  disk_floor_gb: 50.0
+  evict_after_use: false
+  max_cache_gb: null
+  drive_label: null
+
+ingest:
+  quality_mask: hard
+  dump_bits: 32
+  straylight_bits: 6144
+  gap_min_h: 12.0
+  gap_mark_h: 2.0
+  sigma_upper: 4.0
+  clip_window_h: 2.0
+  bin_fast_cadence: true
+
+detrend:
+  method: biweight
+  biweight:
+    window_d: 0.5
+    edge_cutoff_d: 0.0
+    break_tolerance_d: 0.5
+    cval: 5.0
+  gp:
+    max_iter: 200
+    jitter_ppm_init: 100.0
+    optimizer: L-BFGS-B
+    rotation_period_min_d: 0.2
+    rotation_period_max_frac_baseline: 0.5
+    timescale_max_frac_baseline: 1.0
+    q0_init: 1.0
+    dq_init: 1.0
+    f_init: 0.5
+    q_bounds: [0.01, 10000.0]
+    f_bounds: [0.01, 1.0]
+    amplitude_bounds_ppm: [0.1, 1.0e6]
+    fit_bin_s: 600.0
+  multiscale: true
+  scale_bands_h: [[0.5, 4.0], [4.0, 12.0], [12.0, 30.0]]
+  scale_windows_d: [0.5, 1.5, 4.0]
+  iterate_max: 3
+  iterate_snr_mask: 6.0
+  mask_halfwidth_factor: 1.5
+  cdpp_timescales_h: [0.5, 1.0, 2.0, 6.0, 12.0, 24.0]
+
+search:
+  duration_min_h: 0.5
+  duration_max_h: 30.0
+  n_durations: 24
+  ingress_fractions: [0.0, 0.1, 0.25, 0.5]
+  families: ["box", "trapezoid"]
+  noise_window_h: 6.0
+  snr_threshold: 7.0
+  min_coverage: 0.5
+  partial_coverage: 0.9
+  partial_penalty: 1.0
+  max_events_per_star: 5
+  peak_exclusion_durations: 2.0
+  comet_tau_fracs: [1.0, 2.0, 4.0]
+  comet_extent_taus: 5.0
+  calibration_run_id: null
+
+shapes:
+  window_durations: 3.0
+  min_points: 30
+  max_nfev: 400
+
+evidence:
+  nlive: 250
+  dlogz: 0.5
+  window_durations: 4.0
+  max_points: 2000
+  ld_prior_sigma: 0.1
+  rho_floor_frac: 0.25
+
+periodic:
+  sde_threshold: 9.0
+  period_min_d: 0.5
+  oversampling_factor: 3
+  duration_grid_step: 1.1
+  min_transits: 2
+  match_tolerance_durations: 1.0
+
+vetting:
+  systematics:
+    window_h: 2.0
+    band_factor: 1.0
+    ramp_bic_margin: 10.0
+  shape:
+    delta_bic_fail: 10.0
+    delta_bic_uncertain: 2.0
+    depth_fail_frac: 0.05
+  depth_radius:
+    fail_rjup: 2.0
+    uncertain_rjup: 1.0
+  flare:
+    overlap_durations: 1.0
+    retained_depth_frac: 0.5
+  secondary:
+    depth_frac: 0.5
+    duration_ratio_max: 2.0
+    min_snr: 5.0
+  coincidence:
+    bin_h: 4.0
+    sigma_fail: 5.0
+    min_count: 5
+  neighbours:
+    radius_px: 3.0
+    pixel_arcsec: 21.0
+    max_delta_tmag: 8.0
+  asteroid:
+    radius_arcsec: 200.0
+    vmag_limit: 20.0
+    cross_px: 1.0
+    n_epochs: 5
+    single_query: true
+    max_rate_arcsec_h: 120.0
+  centroid:
+    shift_sigma_fail: 3.0
+    shift_sigma_uncertain: 2.0
+    diff_offset_px_fail: 1.0
+    min_in_cadences: 3
+    min_out_cadences: 30
+    min_diff_peak_snr: 5.0
+    diff_fail_snr: 10.0
+    diff_fail_offset_px: 2.0
+    null_trials: 20
+    null_percentile: 95.0
+  multisector:
+    depth_sigma: 3.0
+    duration_frac: 0.3
+    max_period_d: 2000.0
+  caps:
+    max_tier1_events: 5000
+    max_level2_events: 300
+    max_tier2_events: 150
+    max_tier3_events: 150
+
+calibration:
+  snr_grid: [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 25.0, 30.0, 40.0]
+  target_fa_per_star: 0.001
+
+recovery:
+  match_tolerance_durations: 1.5
+  min_match_tolerance_d: 0.1
+  toi_alert_cutoff_utc: null
+
+notify:
+  enabled: true
+  desktop: true
+  path: null
+  progress_gb: 2.0
+
+compute:
+  numba_threads: null
+  workers: null
+  seed: 20260922

@@ -1,0 +1,92 @@
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* A working instrument: one face for words (IBM Plex Sans), one for numbers (IBM Plex Mono),
+   sentence-case labels, plain ruled sections, figures framed like in a paper.
+   Colour is spent on data only: grey points, orange binned points and fits, blue for links. */
+:root {
+  --bg: 250 250 248;
+  --panel: 255 255 255;
+  --raised: 243 243 240;
+  --line: 223 222 216;
+  --ink: 22 24 28;
+  --muted: 78 83 92;
+  --faint: 112 117 126;
+  --accent: 24 92 178;
+  --good: 18 120 70;
+  --warn: 160 100 0;
+  --bad: 180 40 40;
+  --info: 90 70 170;
+  --data: 214 90 14;
+  --raw: 150 155 164;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: 20 21 23; --panel: 26 27 30; --raised: 33 35 38; --line: 48 50 55;
+    --ink: 232 233 235; --muted: 178 182 189; --faint: 140 145 153;
+    --accent: 130 176 236; --good: 96 196 136; --warn: 226 178 82; --bad: 240 120 120;
+    --info: 172 156 240; --data: 245 150 70; --raw: 120 125 134;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: 20 21 23; --panel: 26 27 30; --raised: 33 35 38; --line: 48 50 55;
+  --ink: 232 233 235; --muted: 178 182 189; --faint: 140 145 153;
+  --accent: 130 176 236; --good: 96 196 136; --warn: 226 178 82; --bad: 240 120 120;
+  --info: 172 156 240; --data: 245 150 70; --raw: 120 125 134;
+  color-scheme: dark;
+}
+
+html, body { background: rgb(var(--bg)); color: rgb(var(--ink)); }
+body { font-family: "IBM Plex Sans", system-ui, sans-serif; font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { text-wrap: balance; }
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 1px; }
+
+@keyframes fade { from { opacity: 0.4; } to { opacity: 1; } }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.anim-fade { animation: fade 0.18s ease-out both; }
+.anim-draw { stroke-dasharray: 1; animation: draw 0.5s ease-out both; }
+
+@layer components {
+  .frame { @apply border border-line bg-panel; }
+  .section-title { @apply text-[13px] font-semibold text-ink; }
+  .num { @apply font-mono tabular-nums; }
+  .btn { @apply inline-flex items-center gap-1.5 rounded border border-line bg-panel px-2.5 py-1 text-sm text-ink transition-colors hover:border-muted hover:bg-raised disabled:pointer-events-none disabled:opacity-40; }
+  .btn-accent { @apply inline-flex items-center gap-1.5 rounded border border-accent bg-accent px-3 py-1 text-sm font-medium text-panel transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40; }
+  .field { @apply rounded border border-line bg-panel px-2 py-1 text-sm text-ink outline-none transition-colors placeholder:text-faint focus:border-accent; }
+  .link { @apply text-accent hover:underline; }
+  .kbd { @apply rounded-sm border border-line bg-raised px-1 font-mono text-2xs text-muted; }
+  .seg { @apply inline-flex overflow-hidden rounded border border-line bg-panel; }
+  .seg > button { @apply border-r border-line px-2.5 py-1 text-sm text-muted transition-colors last:border-r-0 hover:text-ink; }
+  .seg > button[aria-pressed="true"] { @apply bg-raised font-medium text-ink; }
+  .table { @apply w-full border-collapse text-sm; }
+  .table th { @apply sticky top-0 z-[1] border-b border-line bg-raised px-2 py-1.5 text-xs font-medium text-muted; text-align: left; }
+  .table th.text-right { text-align: right; }
+  .table td { @apply border-b border-line px-2 py-1.5 align-middle; }
+  .table tbody tr:hover td { @apply bg-raised; }
+  .table tr[data-selected="true"] td { @apply bg-accent/10; }
+  .table tr[data-selected="true"] td:first-child { box-shadow: inset 2px 0 0 rgb(var(--accent)); }
+  .kv { @apply w-full text-sm; }
+  .kv th { @apply py-1 pr-3 text-left font-normal text-muted; }
+  .kv td { @apply num py-1 text-right; }
+  .kv tr + tr { @apply border-t border-line; }
+}
+
+@media print { .no-print { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* The guided tour's highlight: everything else is dimmed. */
+.tour-spot {
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.45);
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 0;
+  transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+@media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }

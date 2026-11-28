@@ -1,0 +1,146 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, type MlRow } from "../api";
+import { useLoad } from "../hooks";
+import { fmt } from "../format";
+import { Empty, ErrorNote, Loading, PageHeader } from "../components/Shell";
+
+const VETO_WORDS: Record<string, string> = {
+  codip: "same dip in nearby stars",
+  known_object: "already a catalogued object",
+  stellar_companion: "companion star",
+  neighbour_leak: "light leak from a nearby star",
+  sector_coincidence: "other stars dipping at the same time",
+  time_cluster: "many stars dipping at the same moment",
+  qlp_crosscheck: "MIT's own light curve shows no dip",
+  "both models low": "both models score it low",
+};
+
+function Score({ v }: { v?: number | null }) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return <span className="text-faint">–</span>;
+  return <span className={`num ${v >= 0.9 ? "text-ink font-medium" : "text-muted"}`}>{v.toFixed(2)}</span>;
+}
+
+function MlTable({ rows, runId, total }: { rows: MlRow[]; runId: string; total: number }) {
+  const nav = useNavigate();
+  return (
+    <div className="overflow-x-auto border-y border-line">
+      <table className="table">
+        <thead>
+          <tr>
+            <th className="text-right">#</th>
+            <th>Star</th>
+            <th className="text-right">Hours</th>
+            <th className="text-right">Depth (ppm)</th>
+            <th className="text-right" title="Model 1 reads the check results">Model 1</th>
+            <th className="text-right" title="Model 2 looks at the dip's shape">Model 2</th>
+            <th>Phase 2 checks</th>
+            <th>Why model 1 scored it so</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.event_id} className="cursor-pointer" onClick={() => nav(`/runs/${encodeURIComponent(runId)}/dip/${encodeURIComponent(r.event_id)}`)}>
+              <td className="num text-right text-faint" title={`rank ${r.m1_rank} of ${total}`}>{i + 1}</td>
+              <td className="num">
+                <span className="link">TIC {r.tic_id}</span>
+                {(r.known || r.p2_verdict === "known") && <span className="ml-2 text-xs text-muted">catalogued</span>}
+              </td>
+              <td className="num text-right">{fmt(r.duration_h, 1)}{r.measured_duration_h ? <span className="text-faint"> ({fmt(r.measured_duration_h, 1)})</span> : null}</td>
+              <td className="num text-right">{fmt(Math.round(r.depth_ppm ?? NaN))}</td>
+              <td className="text-right"><Score v={r.m1_score} /></td>
+              <td className="text-right">
+                <Score v={r.m2_score} />
+                {r.m2_disagrees && <span className="ml-1 text-xs text-warn" title="The two models disagree strongly">disagrees</span>}
+              </td>
+              <td className="text-sm">{r.p2_verdict ?? "–"}{r.p2_lead_grade ? <span className="text-accent"> lead {r.p2_lead_grade}</span> : null}</td>
+              <td className="max-w-[420px] text-xs text-muted">{r.m1_reasons}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function Models() {
+  const { runId = "" } = useParams();
+  const [tick, setTick] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
+  const ml = useLoad(() => api.runMl(runId), [runId, tick]);
+  const d = ml.data;
+
+  async function score() {
+    try {
+      await api.addJob("ml", { run_id: runId });
+      setNote("Started. Follow it on the Search page; this page shows the result when it's done.");
+      setTick((t) => t + 1);
+    } catch (e) {
+      setNote(String(e));
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        crumbs={[{ to: "/", label: "Runs" }, { to: `/runs/${encodeURIComponent(runId)}`, label: runId }]}
+        title="Planet models"
+        meta={d?.scored && (
+          <span>
+            <span className="num text-ink">{fmt(d.n_kept)}</span> of <span className="num text-ink">{fmt(d.n_dips)}</span> dips kept
+          </span>
+        )}
+      />
+      {ml.loading && <Loading />}
+      {ml.error && <ErrorNote>{ml.error}</ErrorNote>}
+      {d && !d.scored && (
+        <Empty title="This run hasn't been scored by the planet models yet">
+          {d.models.installed ? (
+            <>
+              <p>Runs checked with SOLO 0.3 or later are scored by themselves. For this one, start it here; it takes a few minutes.</p>
+              <button className="btn-accent mt-3" onClick={score}>Score with the planet models</button>
+            </>
+          ) : (
+            <p>
+              The planet model files aren't on this computer. They are separate files that don't come with SOLO yet; SOLO looks
+              for them in the <span className="num">models/phase4</span> folder inside your data folder. The checks work the same
+              without them.
+            </p>
+          )}
+          {note && <p className="mt-2 text-accent">{note}</p>}
+        </Empty>
+      )}
+      {d?.scored && (
+        <div className="space-y-7">
+          <p className="max-w-[860px] text-sm text-muted">
+            Two models give every dip a planet score from 0 to 1: model 1 reads the results of the checks, model 2 looks only
+            at the dip's shape. They are a second opinion next to the Phase 2 checks, not a replacement. A dip is dropped only
+            when a strong check failed, both models score it low, many stars dip at the same moment, or MIT's own light curve
+            clearly shows no dip. Hours in brackets are the length measured on the unsmoothed light.
+          </p>
+          <section>
+            <h2 className="section-title mb-2">New dips: not on any catalogue we checked ({fmt(d.new?.length ?? 0)} shown)</h2>
+            {d.new && d.new.length > 0 ? <MlTable rows={d.new} runId={runId} total={d.n_dips ?? 0} /> : <p className="text-sm text-muted">None kept.</p>}
+          </section>
+          <section>
+            <h2 className="section-title mb-2">All kept dips, best score first</h2>
+            <MlTable rows={d.kept ?? []} runId={runId} total={d.n_dips ?? 0} />
+          </section>
+          <section className="max-w-[560px]">
+            <h2 className="section-title mb-2">Why dips were dropped</h2>
+            <table className="table">
+              <tbody>
+                {Object.entries(d.dropped_by ?? {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => (
+                  <tr key={k}><td>{VETO_WORDS[k] ?? k}</td><td className="num text-right">{fmt(v)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <p className="text-xs text-muted">
+            See also the <Link className="link" to="/tests">fake-planet tests</Link>, which measure how many planets SOLO finds.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}

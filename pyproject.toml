@@ -1,0 +1,130 @@
+[project]
+name = "solo-tess"
+version = "0.5.8"
+description = "SOLO: Single-transit Orbit Locator for Overlooked planets - a single-event transit search pipeline for NASA TESS"
+requires-python = ">=3.12,<3.14"
+license = { file = "LICENSE" }
+authors = [{ name = "Maxwell Gergely" }]
+keywords = ["TESS", "exoplanets", "transits", "single-transit", "astronomy"]
+classifiers = [
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Scientific/Engineering :: Astronomy",
+]
+
+dependencies = [
+  "numpy>=2.0,<2.6",
+  "scipy>=1.14",
+  "astropy>=6.1",
+  "pandas>=2.2,<3",
+  "pyarrow>=17",
+  "pydantic>=2.9",
+  "pyyaml>=6",
+  "typer>=0.15",
+  "rich>=13",
+  "structlog>=24",
+  "matplotlib>=3.9",
+  "numba>=0.61",
+  "lightkurve>=2.5.1",
+  "astroquery>=0.4.10",
+  "wotan>=1.10",
+  "celerite2>=0.3.2",
+  "batman-package>=2.5.3",
+  "dynesty>=2.1",
+  "transitleastsquares>=1.32",
+  "requests>=2.32",
+  "python-ulid>=2.7",
+  "setuptools>=70",
+]
+
+[project.optional-dependencies]
+fit = ["emcee>=3.1.5"]
+app = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "psutil>=5.9",
+    "pywebview>=5.3",
+    "truststore>=0.9",
+    # "Ask SOLO": runs a small open model on this computer (not on Intel Macs).
+    "onnxruntime-genai>=0.18; sys_platform != 'darwin' or platform_machine == 'arm64'",
+]
+
+[project.scripts]
+solo = "solo.cli:app"
+
+[project.gui-scripts]
+solo-desktop = "solo.app.desktop:main"
+
+[project.urls]
+Homepage = "https://github.com/Max20141027/SOLO"
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+  "pytest-cov>=5",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "pre-commit>=3.8",
+  "types-PyYAML",
+  "types-requests",
+  "pandas-stubs",
+  "httpx>=0.27",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["solo"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"configs/default.yaml" = "solo/configs/default.yaml"
+"CHANGELOG.md" = "solo/CHANGELOG.md"
+
+[tool.uv]
+environments = ["sys_platform == 'win32'", "sys_platform == 'linux'", "sys_platform == 'darwin'"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["solo", "tests", "analysis"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "NPY", "W", "SIM", "RUF"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011", "SIM117"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["solo"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# The planet-model code is written in loose numpy/pandas style; its tests cover its behaviour.
+module = ["solo.ml.*"]
+ignore_errors = true
+
+[tool.pydantic-mypy]
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q --strict-markers -m 'not network'"
+markers = [
+  "network: requires internet access to MAST (deselected by default; run with -m network)",
+  "slow: takes more than ~30 s",
+]
+filterwarnings = [
+  "ignore::DeprecationWarning:lightkurve.*",
+  "ignore::astropy.utils.exceptions.AstropyWarning",
+]

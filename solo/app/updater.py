@@ -1,0 +1,412 @@
+"""SOLO keeps itself up to date.
+
+Where updates come from:
+* with a GitHub key in Settings (while the code is private): the newest code on the
+  update branch of the private repository;
+* without a key (once the code is public): the latest public GitHub release.
+
+How an update is installed (only in a copy set up by the Windows installer):
+1. the new version is downloaded and unpacked next to the current one (app.new);
+2. running checks and reports are allowed to finish; searches and downloads are
+   paused the gentle way (like Ctrl+C), so they save their progress;
+3. a small helper, run by SOLO's own Python outside the app, swaps the folders,
+   installs the new parts with uv, rolls back if anything fails, and reopens SOLO;
+4. SOLO continues the paused jobs and shows what changed.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from solo import __version__
+
+__all__ = [
+    "DOWNLOADS_BEFORE_RELEASES",
+    "UPDATE_BRANCH",
+    "UPDATE_REPO",
+    "UpdateManager",
+    "install_dir",
+    "local_changelog",
+    "parse_changelog",
+]
+
+UPDATE_REPO = "Max20141027/SOLO"
+UPDATE_BRANCH = "main"
+CHECK_EVERY_S = 6 * 3600
+LIGHT_WAIT_S = 10 * 60  # longest an update waits for running checks and reports
+API = "https://api.github.com"
+HELPER_NAME = "run_update.py"
+# Copies handed out before SOLO had GitHub releases (GitHub can't count these).
+DOWNLOADS_BEFORE_RELEASES: list[dict[str, Any]] = [
+    {"what": "Owner's PC (test installer, Nov 2026)", "count": 1},
+    {"what": "Owner's laptop (test installer, Nov 2026)", "count": 1},
+]
+
+
+def _vkey(v: str) -> tuple[int, ...]:
+    try:
+        from packaging.version import Version
+
+        return tuple(Version(v).release)
+    except Exception:
+        return tuple(int(x) for x in re.findall(r"\d+", v)[:4]) or (0,)
+
+
+def newer(a: str, b: str) -> bool:
+    """Is version a newer than version b?"""
+    return _vkey(a) > _vkey(b)
+
+
+def parse_changelog(text: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        m = re.match(r"^##\s+v?([\w.\-]+)\s*(?:\((.*?)\))?", line)
+        if m:
+            out.append({"version": m.group(1), "date": m.group(2) or "", "items": []})
+        elif out and line.lstrip().startswith(("- ", "* ")):
+            out[-1]["items"].append(line.lstrip()[2:].strip())
+        elif out and out[-1]["items"] and line.startswith("  ") and line.strip():
+            out[-1]["items"][-1] += " " + line.strip()
+    return out
+
+
+def local_changelog() -> list[dict[str, Any]]:
+    here = Path(__file__).resolve().parent.parent
+    for p in (here / "CHANGELOG.md", here.parent / "CHANGELOG.md"):
+        if p.is_file():
+            return parse_changelog(p.read_text(encoding="utf-8"))
+    return []
+
+
+def install_dir() -> Path | None:
+    """The folder made by the installer, or None for any other copy (no self-update)."""
+    forced = os.environ.get("SOLO_INSTALL_DIR")  # for tests
+    if forced:
+        return Path(forced)
+    env = Path(sys.prefix)
+    root = env.parent
+    has_uv = (root / "uv.exe").is_file() or (root / "uv").is_file()
+    if env.name == "env" and has_uv and (root / "app" / "pyproject.toml").is_file():
+        return root
+    return None
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+class UpdateManager:
+    def __init__(
+        self,
+        home: Path,
+        settings: Callable[[], dict[str, Any]],
+        runner: Any,
+        *,
+        quit_app: Callable[[], None] | None = None,
+        http: Any = None,
+    ) -> None:
+        self.home = Path(home)
+        self.settings = settings
+        self.runner = runner
+        self.quit_app = quit_app
+        self.http = http
+        self.state: dict[str, Any] = {"status": "idle", "checked": None, "error": None}
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    # ----- where updates come from ---------------------------------------------------
+
+    def _session(self) -> Any:
+        if self.http is not None:
+            return self.http
+        import requests
+
+        s = requests.Session()
+        s.headers["User-Agent"] = f"SOLO/{__version__}"
+        return s
+
+    def source(self) -> dict[str, Any]:
+        s = self.settings()
+        token = (s.get("github_token") or "").strip()
+        return {
+            "repo": s.get("update_repo") or UPDATE_REPO,
+            "branch": s.get("update_branch") or UPDATE_BRANCH,
+            "token": token or None,
+            "kind": "private" if token else "public",
+        }
+
+    def _get(self, url: str, src: dict[str, Any], *, raw: bool = False) -> Any:
+        headers = {"Accept": "application/vnd.github.raw" if raw else "application/vnd.github+json"}
+        if src["token"]:
+            headers["Authorization"] = f"Bearer {src['token']}"
+        r = self._session().get(url, headers=headers, timeout=60)
+        if r.status_code in (401, 403, 429):
+            if not src["token"]:
+                # Without a key GitHub answers only a few dozen checks an hour per address.
+                raise RuntimeError(
+                    "GitHub isn't answering update checks from this internet address right "
+                    "now. SOLO will try again later."
+                )
+            raise RuntimeError(
+                "GitHub refused the key. Check that it is right and can read the repository."
+            )
+        if r.status_code == 404:
+            raise RuntimeError(
+                "There is no public release of SOLO to update from yet. (While SOLO's code is "
+                "private, updates need a GitHub key in Settings.)"
+                if not src["token"]
+                else "GitHub can't find the repository or branch with this key."
+            )
+        r.raise_for_status()
+        return r
+
+    def check(self) -> dict[str, Any]:
+        src = self.source()
+        with self._lock:
+            self.state.update(status="checking", error=None)
+        try:
+            if src["kind"] == "private":
+                base = f"{API}/repos/{src['repo']}/contents"
+                q = f"?ref={src['branch']}"
+                pyproject = self._get(f"{base}/pyproject.toml{q}", src, raw=True).text
+                m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.M)
+                version = m.group(1) if m else "0"
+                try:
+                    log = self._get(f"{base}/CHANGELOG.md{q}", src, raw=True).text
+                except RuntimeError:
+                    log = ""
+                url = f"{API}/repos/{src['repo']}/zipball/{src['branch']}"
+            else:
+                rel = self._get(f"{API}/repos/{src['repo']}/releases/latest", src).json()
+                version = str(rel.get("tag_name", "0")).lstrip("v")
+                log = f"## {version}\n" + str(rel.get("body") or "")
+                url = rel.get("zipball_url")
+            changes = [c for c in parse_changelog(log) if newer(c["version"], __version__)]
+            available = newer(version, __version__)
+            with self._lock:
+                self.state.update(
+                    status="available" if available else "current",
+                    version=version,
+                    changes=changes,
+                    url=url,
+                    checked=_now(),
+                )
+        except Exception as exc:
+            with self._lock:
+                self.state.update(status="error", error=str(exc), checked=_now())
+        return self.status()
+
+    def downloads(self) -> dict[str, Any]:
+        """How many times the SOLO installer has been downloaded (owner only).
+
+        GitHub counts each download of a file attached to a release; SOLO itself
+        sends nothing. Needs the GitHub key, so only the owner sees it.
+        """
+        src = self.source()
+        if not src["token"]:
+            raise RuntimeError("Only the owner's copy of SOLO, with the GitHub key, can see this.")
+        rels = self._get(f"{API}/repos/{src['repo']}/releases?per_page=100", src).json()
+        releases = []
+        for rel in rels:
+            files = [
+                {"name": a.get("name", ""), "count": int(a.get("download_count", 0))}
+                for a in rel.get("assets", [])
+            ]
+            releases.append(
+                {
+                    "version": str(rel.get("tag_name", "")).lstrip("v"),
+                    "date": str(rel.get("published_at") or "")[:10],
+                    "draft": bool(rel.get("draft")),
+                    "files": files,
+                    "count": sum(f["count"] for f in files),
+                }
+            )
+        before = sum(int(b["count"]) for b in DOWNLOADS_BEFORE_RELEASES)
+        return {
+            "total": before + sum(r["count"] for r in releases),
+            "before_releases": DOWNLOADS_BEFORE_RELEASES,
+            "releases": releases,
+            "checked": _now(),
+        }
+
+    # ----- status ----------------------------------------------------------------------
+
+    def _result_path(self) -> Path:
+        return self.home / "update_result.json"
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            out = {k: v for k, v in self.state.items() if k != "url"}
+        src = self.source()
+        out["current"] = __version__
+        out["source"] = src["kind"]
+        out["can_install"] = install_dir() is not None
+        out["auto"] = bool(self.settings().get("auto_update", False))
+        try:
+            res = json.loads(self._result_path().read_text(encoding="utf-8"))
+            if not res.get("seen"):
+                out["just_updated"] = res
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def mark_seen(self) -> None:
+        p = self._result_path()
+        try:
+            res = json.loads(p.read_text(encoding="utf-8"))
+            res["seen"] = True
+            p.write_text(json.dumps(res), encoding="utf-8")
+        except (OSError, ValueError):
+            pass
+
+    def defer(self, hours: float = 6) -> None:
+        with self._lock:
+            self.state["deferred_until"] = time.time() + hours * 3600
+
+    # ----- background checking --------------------------------------------------------
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._loop, name="solo-updates", daemon=True)
+            self._thread.start()
+
+    def close(self) -> None:
+        self._stop.set()
+
+    def _loop(self) -> None:
+        self._stop.wait(5)
+        while not self._stop.is_set():
+            if self.state.get("status") not in ("preparing", "pausing", "installing"):
+                self.check()
+            self._stop.wait(CHECK_EVERY_S)
+
+    # ----- installing -----------------------------------------------------------------
+
+    def apply(self) -> dict[str, Any]:
+        root = install_dir()
+        if root is None:
+            raise RuntimeError("Only SOLO installed with the Windows installer can update itself.")
+        with self._lock:
+            if self.state.get("status") in ("preparing", "pausing", "installing"):
+                return dict(self.state)
+            if self.state.get("status") != "available":
+                raise RuntimeError("There is no update to install.")
+            self.state.update(status="preparing", step="Downloading the update", error=None)
+        threading.Thread(target=self._apply, args=(root,), name="solo-update", daemon=True).start()
+        return self.status()
+
+    def _step(self, status: str, step: str) -> None:
+        with self._lock:
+            self.state.update(status=status, step=step)
+
+    def _apply(self, root: Path) -> None:
+        try:
+            self._download(root)
+            # Let checks and reports finish; hold everything else.
+            self.runner.hold = True
+            give_up = time.monotonic() + LIGHT_WAIT_S
+            while self.runner.busy_light() and time.monotonic() < give_up:
+                names = ", ".join(self.runner.busy_light())
+                self._step("preparing", f"Waiting up to 10 minutes for {names} to finish")
+                time.sleep(5)
+            # Anything still running now is paused; checks start over after the update.
+            self._step("pausing", "Pausing searches so they can continue after the update")
+            self.runner.pause_all()
+            end = time.monotonic() + 15 * 60
+            while self.runner.any_running() and time.monotonic() < end:
+                self.runner.tick()
+                time.sleep(1)
+            if self.runner.any_running():
+                raise RuntimeError("A search did not pause within 15 minutes; update put off.")
+            self._step("installing", "Installing; SOLO reopens by itself in a few minutes")
+            self._launch_helper(root)
+            time.sleep(1.5)
+            if self.quit_app is not None:
+                self.quit_app()
+        except Exception as exc:
+            self.runner.hold = False
+            with self._lock:
+                self.state.update(status="error", error=f"Update stopped: {exc}")
+
+    def _download(self, root: Path) -> None:
+        url = self.state.get("url")
+        if not url:
+            raise RuntimeError("no download address")
+        src = self.source()
+        data = self._get(url, src).content
+        new = root / "app.new"
+        shutil.rmtree(new, ignore_errors=True)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = z.namelist()
+            top = names[0].split("/")[0] + "/" if names and "/" in names[0] else ""
+            for name in names:
+                rel = name[len(top) :] if top and name.startswith(top) else name
+                if not rel or rel.endswith("/"):
+                    continue
+                target = (new / rel).resolve()
+                if new.resolve() not in target.parents:
+                    raise RuntimeError("the update file has a bad path in it")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(z.read(name))
+        for must in ("pyproject.toml", "uv.lock", "solo/__init__.py"):
+            if not (new / must).is_file():
+                raise RuntimeError(f"the update is missing {must}")
+
+    def _base_python(self, root: Path) -> str:
+        cfg = root / "env" / "pyvenv.cfg"
+        try:
+            for line in cfg.read_text(encoding="utf-8").splitlines():
+                if line.split("=")[0].strip() == "home":
+                    home = Path(line.split("=", 1)[1].strip())
+                    for name in ("pythonw.exe", "python.exe", "python3", "python"):
+                        if (home / name).is_file():
+                            return str(home / name)
+        except OSError:
+            pass
+        return sys.executable
+
+    def _launch_helper(self, root: Path) -> None:
+        helper = self.home / HELPER_NAME
+        helper.parent.mkdir(parents=True, exist_ok=True)
+        # Prefer the new version's helper, so fixes to updating apply at once.
+        fresh = root / "app.new" / "solo" / "app" / "update_helper.py"
+        shutil.copyfile(
+            fresh if fresh.is_file() else Path(__file__).with_name("update_helper.py"), helper
+        )
+        args = [
+            self._base_python(root),
+            str(helper),
+            "--root",
+            str(root),
+            "--home",
+            str(self.home),
+            "--pid",
+            str(os.getpid()),
+            "--from-version",
+            __version__,
+            "--to-version",
+            str(self.state.get("version")),
+        ]
+        # The helper must run as plain Python, not inside SOLO's environment (which it
+        # replaces), so drop the setting that points Python at that environment.
+        env = {k: v for k, v in os.environ.items() if k.upper() != "__PYVENV_LAUNCHER__"}
+        kwargs: dict[str, Any] = {"stdin": subprocess.DEVNULL, "close_fds": True, "env": env}
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # detached, no window
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen(args, **kwargs)

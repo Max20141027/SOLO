@@ -1,0 +1,35 @@
+#!/bin/sh
+# SOLO's AppImage. The first time, it sets SOLO up in its own folder and adds it to the
+# apps menu, then opens it. After that it just opens SOLO, which keeps itself up to date.
+here="$(dirname "$(readlink -f "$0")")"
+root="${XDG_DATA_HOME:-$HOME/.local/share}/solo-app"
+exe="$root/env/bin/solo-desktop"
+
+if [ -x "$exe" ]; then
+  exec "$exe" "$@"
+fi
+
+mkdir -p "$root"
+log="$root/setup.log"
+msg="SOLO is setting itself up. It takes a few minutes the first time and needs the internet. SOLO opens by itself when it is ready."
+fail="SOLO could not finish setting up. Check the internet connection and open SOLO again. Details are in $log"
+
+setup() { sh "$here/usr/share/solo/install/install.sh" >"$log" 2>&1 && [ -x "$exe" ]; }
+
+if command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  # A moving progress bar while it installs.
+  ( setup; echo $? > "$root/.setup-status" ) | zenity --progress --pulsate --auto-close --no-cancel \
+    --title="SOLO" --text="$msg" 2>/dev/null
+  ok="$(cat "$root/.setup-status" 2>/dev/null || echo 1)"
+  rm -f "$root/.setup-status"
+  if [ "$ok" = 0 ]; then exec "$exe" "$@"; fi
+  zenity --error --title="SOLO" --text="$fail" 2>/dev/null
+  exit 1
+fi
+
+command -v notify-send >/dev/null 2>&1 && notify-send "SOLO" "$msg"
+echo "$msg"
+if setup; then exec "$exe" "$@"; fi
+command -v notify-send >/dev/null 2>&1 && notify-send "SOLO" "$fail"
+echo "$fail" >&2
+exit 1
