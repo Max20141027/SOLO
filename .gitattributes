@@ -4,3 +4,5 @@
 *.parquet binary
 *.fits binary
 *.bat text eol=crlf
+# The README's pictures are for the GitHub page; the install files leave them out.
+docs/screenshots export-ignore

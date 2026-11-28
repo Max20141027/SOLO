@@ -17,6 +17,26 @@ effects, asteroids, nearby stars, eclipsing pairs and stars that vary.
 check still needs a second look: another dip, another telescope, an astronomer's
 opinion.
 
+## What it looks like
+
+These pictures show SOLO's made-up example stars (the "Example data" label at
+the top right), not real ones. You can open the same pages yourself: on Windows
+from the Start menu entry "SOLO (example stars)", elsewhere with
+`solo-desktop --demo`.
+
+A run, with the dips that passed every check:
+
+![A run in SOLO: three example dips that passed every check](docs/screenshots/run.png)
+
+One dip that passed, with SOLO's summary in plain words and a place for your
+own rating:
+
+![A dip that passed, with its light curve and a plain-words summary](docs/screenshots/dip-passed.png)
+
+One dip that SOLO threw out, with the reason at the top:
+
+![A dip that was rejected because the centre of light moved during the dip](docs/screenshots/dip-rejected.png)
+
 ## Install
 
 SOLO runs on:
