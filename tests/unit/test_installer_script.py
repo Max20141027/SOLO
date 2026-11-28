@@ -78,6 +78,147 @@ def test_the_release_build_fills_and_ships_the_one_line_install() -> None:
     assert "SOLO-$version-windows-files.zip" in ps1
 
 
+GET_SOLO_SH = REPO / "install" / "get-solo.sh"
+INSTALL_SH = REPO / "install" / "install.sh"
+RELEASE = REPO / ".github" / "workflows" / "release.yml"
+
+
+def test_the_mac_and_linux_one_line_install_is_safe_to_pipe_into_a_shell() -> None:
+    raw = GET_SOLO_SH.read_bytes()
+    assert raw.isascii() and b"\r" not in raw
+    text = raw.decode("ascii")
+    assert text.count("@VERSION@") == 1
+    assert text.count("@SHA256@") == 1
+    # Everything runs from main, called on the last line: half a download does nothing.
+    assert text.rstrip().splitlines()[-1] == 'main "$@"'
+    assert "SOLO-$version-mac-linux.tar.gz" in text
+    release = RELEASE.read_text(encoding="utf-8")
+    assert "SOLO-$v-mac-linux.tar.gz" in release
+    assert "install/get-solo.sh > dist/get-solo.sh" in release
+
+
+def test_the_install_script_says_plainly_which_computers_it_cannot_serve() -> None:
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    assert "Intel chip" in text and "macOS 14" in text and "ARM chip" in text
+    # Removing SOLO must work everywhere, so it comes before those checks.
+    assert text.index('"--uninstall"') < text.index("Intel chip")
+    launcher = (REPO / "install" / "mac" / "launcher.sh").read_text(encoding="utf-8")
+    assert "Intel chip" in launcher and "macOS 14" in launcher
+
+
+def test_a_release_is_tried_on_every_system_before_it_is_shown() -> None:
+    import yaml
+
+    jobs = yaml.safe_load(RELEASE.read_text(encoding="utf-8"))["jobs"]
+    assert jobs["test-mac-linux"]["needs"] == "release"
+    assert jobs["test-windows"]["needs"] == "release"
+    assert sorted(jobs["publish"]["needs"]) == ["test-mac-linux", "test-windows"]
+    assert sorted(jobs["test-mac-linux"]["strategy"]["matrix"]["os"]) == [
+        "macos-latest",
+        "ubuntu-latest",
+    ]
+    text = RELEASE.read_text(encoding="utf-8")
+    assert text.count("--draft ") == 1 and text.count("--draft=false") == 1
+    assert text.index("--draft ") < text.index("--draft=false")
+
+
+def _sh() -> str | None:
+    return shutil.which("sh")
+
+
+@pytest.mark.skipif(_sh() is None, reason="no POSIX shell here")
+@pytest.mark.parametrize(
+    "script", ["install/get-solo.sh", "install/install.sh", "install/mac/launcher.sh"]
+)
+def test_the_shell_scripts_have_no_syntax_errors(script: str) -> None:
+    subprocess.run([str(_sh()), "-n", str(REPO / script)], check=True, timeout=60)
+
+
+def _filled_get_solo(tmp_path: Path, archive: Path, digest: str | None = None) -> Path:
+    import hashlib
+
+    digest = digest or hashlib.sha256(archive.read_bytes()).hexdigest()
+    text = GET_SOLO_SH.read_text(encoding="ascii")
+    out = tmp_path / "get-solo.filled.sh"
+    out.write_bytes(text.replace("@VERSION@", "1.2.3").replace("@SHA256@", digest).encode("ascii"))
+    return out
+
+
+def _fake_release(tmp_path: Path) -> Path:
+    import tarfile
+
+    src = tmp_path / "SOLO-1.2.3" / "install"
+    src.mkdir(parents=True)
+    (src / "install.sh").write_bytes(b'#!/bin/sh\necho "installed" > "$SOLO_TEST_MARKER"\n')
+    archive = tmp_path / "solo.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(tmp_path / "SOLO-1.2.3", arcname="SOLO-1.2.3")
+    return archive
+
+
+def _pipe_into_sh(script: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
+    with script.open("rb") as stdin:
+        return subprocess.run(
+            [str(_sh()), "-s", "--", *args],
+            stdin=stdin,
+            env={**os.environ, **env},
+            capture_output=True,
+            timeout=120,
+        )
+
+
+unix_only = pytest.mark.skipif(
+    os.name == "nt" or _sh() is None, reason="the one-line install is for macOS and Linux"
+)
+
+
+@unix_only
+def test_the_one_line_install_runs_the_checked_download(tmp_path: Path) -> None:
+    archive = _fake_release(tmp_path)
+    marker = tmp_path / "marker.txt"
+    done = _pipe_into_sh(
+        _filled_get_solo(tmp_path, archive),
+        {
+            "SOLO_SETUP_ARCHIVE": str(archive),
+            "SOLO_TEST_MARKER": str(marker),
+            "SOLO_INSTALL_ROOT": str(tmp_path / "root"),
+        },
+    )
+    assert done.returncode == 0, done.stderr
+    assert marker.read_text(encoding="ascii").strip() == "installed"
+
+
+@unix_only
+def test_the_one_line_install_refuses_a_download_with_the_wrong_checksum(tmp_path: Path) -> None:
+    archive = _fake_release(tmp_path)
+    marker = tmp_path / "marker.txt"
+    done = _pipe_into_sh(
+        _filled_get_solo(tmp_path, archive, digest="0" * 64),
+        {
+            "SOLO_SETUP_ARCHIVE": str(archive),
+            "SOLO_TEST_MARKER": str(marker),
+            "SOLO_INSTALL_ROOT": str(tmp_path / "root"),
+        },
+    )
+    assert done.returncode == 1
+    assert b"does not match" in done.stderr
+    assert not marker.exists()
+
+
+@unix_only
+def test_the_one_line_uninstall_does_nothing_where_solo_is_not_installed(tmp_path: Path) -> None:
+    archive = _fake_release(tmp_path)
+    root = tmp_path / "root"
+    done = _pipe_into_sh(
+        _filled_get_solo(tmp_path, archive),
+        {"SOLO_INSTALL_ROOT": str(root)},
+        "--uninstall",
+    )
+    assert done.returncode == 0
+    assert b"not installed" in done.stdout
+    assert not root.exists()
+
+
 def _run_uninstall(folder: Path) -> None:
     shutil.copy(UNINSTALL, folder / "uninstall.ps1")
     subprocess.run(

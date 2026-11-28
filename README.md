@@ -19,7 +19,14 @@ opinion.
 
 ## Install
 
-SOLO needs Windows 10 or 11, macOS 11 or newer, or Linux, and an internet
+SOLO runs on:
+
+- **Windows** 10 or 11 (64-bit),
+- **Mac** with an Apple chip (M1 or newer) and macOS 14 or newer,
+- **Linux** on a 64-bit Intel or AMD computer.
+
+Intel Macs, older macOS and small ARM computers such as a Raspberry Pi are not
+supported yet (see [Known limits](#known-limits)). SOLO needs an internet
 connection. Setting it up downloads about 300 MB (Python and the science
 packages). Searching one whole TESS sector downloads about 26 GB of public NASA
 data, so use a drive with room.
@@ -45,15 +52,28 @@ installer is not code-signed yet, so Windows shows the blue box: choose
 **More info**, then **Run anyway**. If Windows blocks it outright (see
 [Known limits](#known-limits)), use the one line above instead.
 
-**macOS:** open `SOLO-<version>-mac.dmg` and drag SOLO into Applications. The
-first time, right-click SOLO and choose **Open** (newer macOS: System Settings >
-Privacy & Security > **Open Anyway**), because the app is not signed by Apple
-yet. The first start sets SOLO up and takes a few minutes.
+**macOS and Linux, with one line:** open a terminal, paste this line and press
+Enter:
 
-**Linux:** make `SOLO-<version>-x86_64.AppImage` executable and run it. The
-first start sets SOLO up and adds it to the apps menu.
+```bash
+curl -LsSf https://github.com/Max20141027/SOLO/releases/latest/download/get-solo.sh | sh
+```
 
-**macOS and Linux, from a terminal:** unzip `SOLO-<version>-mac-linux.zip`, open
+It installs SOLO for your user only (no administrator password), sets up its
+own Python and adds SOLO to your apps. On a Mac this builds SOLO's app on your
+Mac instead of downloading it, so Apple's warning about downloaded apps should
+not appear. Paste the line again to repair SOLO. To remove it, paste the same
+line with ` -s -- --uninstall` added at the end.
+
+**macOS, with the app:** open `SOLO-<version>-mac.dmg` and drag SOLO into
+Applications. The first time, right-click SOLO and choose **Open** (newer macOS:
+System Settings > Privacy & Security > **Open Anyway**), because the app is not
+signed by Apple yet. The first start sets SOLO up and takes a few minutes.
+
+**Linux, with the AppImage:** make `SOLO-<version>-x86_64.AppImage` executable
+and run it. The first start sets SOLO up and adds it to the apps menu.
+
+**macOS and Linux, from the files:** unzip `SOLO-<version>-mac-linux.zip`, open
 a terminal in that folder and run `sh install/install.sh`. Remove it with
 `sh install/install.sh --uninstall`.
 
@@ -142,8 +162,15 @@ the folder in the `SOLO_DATA_DIR` environment variable.
 - **Local asteroid check.** `solo asteroids` and `solo vet --asteroids local`
   need the extra package `kete` (`uv pip install kete`). The default asteroid
   check uses a web service and needs nothing extra.
-- **Tested on** Windows 11 and Ubuntu (WSL) with Python 3.12. The macOS app and
-  the Linux AppImage are built automatically and have had less testing.
+- **Which computers.** Two parts SOLO needs (the transit model `batman` and the
+  engine behind Ask SOLO) are only published ready-made for some systems. So
+  SOLO cannot be set up on Macs with an Intel chip, on macOS 13 or older, or on
+  ARM computers running Linux, such as a Raspberry Pi. On Linux it needs a
+  system from about 2019 or later (glibc 2.28, for example Ubuntu 20.04).
+- **Tested on** Windows 11 and Ubuntu with Python 3.12. Every release is also
+  installed and opened automatically on a Windows, a Mac and a Linux machine
+  before it is published, but the Mac app and the Linux AppImage have had far
+  less use by people than the Windows version.
 - **Two-minute data only.** SOLO searches the TESS 2-minute light curves from
   the SPOC pipeline. Stars that only have full-frame data are not searched.
 - **False alarms.** Most dips that pass the checks are still not planets. The

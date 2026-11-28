@@ -1,6 +1,15 @@
-# Builds the SOLO installers and publishes a GitHub release.
+# Builds the SOLO downloads, tries them on real Windows, Mac and Linux machines, and
+# only then publishes the GitHub release.
 # Runs only when a version tag such as v1.0.0 is pushed (never on ordinary pushes).
 # The tag must match the version in pyproject.toml and have a CHANGELOG.md entry.
+#
+#   mac, release      build every download and save them as a draft release
+#   test-*            install from those very files, the way a user does, and check
+#                     that SOLO starts and answers
+#   publish           make the release visible, only if every test passed
+#
+# A draft release is invisible to SOLO's updater and to the one-line installs, so a
+# broken build never reaches anyone.
 name: release
 
 on:
@@ -12,6 +21,7 @@ permissions:
 
 env:
   SIGNING: ${{ secrets.SIGNING_CONFIGURED }}
+  SOLO_NOTIFY_DESKTOP: "0"
 
 jobs:
   mac:
@@ -85,11 +95,234 @@ jobs:
           # The one-line install for Windows: its script and the files it downloads.
           cp "install/windows/SOLO-$v-windows-files.zip" install/windows/build/get-solo.ps1 dist/
           git archive --format=zip --prefix="SOLO-$v/" -o "dist/SOLO-$v-mac-linux.zip" HEAD
+          # The one-line install for macOS and Linux: the same files as a .tar.gz, and the
+          # script with this version and that file's checksum filled in.
+          git archive --format=tar.gz --prefix="SOLO-$v/" -o "dist/SOLO-$v-mac-linux.tar.gz" HEAD
+          sum="$(sha256sum "dist/SOLO-$v-mac-linux.tar.gz" | awk '{print $1}')"
+          sed -e "s/@VERSION@/$v/" -e "s/@SHA256@/$sum/" install/get-solo.sh > dist/get-solo.sh
+          if grep -q '@VERSION@\|@SHA256@' dist/get-solo.sh; then
+            echo "get-solo.sh still has an unfilled placeholder" >&2; exit 1
+          fi
           (cd dist && sha256sum * > SHA256SUMS.txt)
 
-      - name: Publish the release
+      - name: Save the downloads as a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${{ steps.meta.outputs.version }}"
-          gh release create "$GITHUB_REF_NAME" dist/* --title "SOLO $v" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --title "SOLO $v" --notes-file notes.md
+
+  test-mac-linux:
+    # The one-line install, then the double-click download (AppImage or SOLO.app), from
+    # the files of the draft release. Scratch folders, so nothing else is in the way.
+    name: try the downloads on ${{ matrix.os }}
+    needs: release
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # GitHub's machines have small disks; SOLO normally keeps 50 GB free.
+      SOLO_DISK_FLOOR_GB: "2"
+    steps:
+      - name: Download this release's files
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir dl \
+            --pattern get-solo.sh --pattern "SOLO-$v-mac-linux.tar.gz" \
+            --pattern "SOLO-$v-x86_64.AppImage" --pattern "SOLO-$v-mac.dmg"
+          ls -l dl
+
+      - name: One-line install into scratch folders
+        run: |
+          {
+            echo "SOLO_INSTALL_ROOT=$RUNNER_TEMP/solo app"
+            echo "SOLO_APPS_DIR=$RUNNER_TEMP/solo apps"
+            echo "SOLO_BIN_DIR=$RUNNER_TEMP/solo bin"
+            echo "SOLO_APP_HOME=$RUNNER_TEMP/solo home"
+            echo "SOLO_DATA_DIR=$RUNNER_TEMP/solo data"
+          } >> "$GITHUB_ENV"
+          export SOLO_INSTALL_ROOT="$RUNNER_TEMP/solo app" SOLO_APPS_DIR="$RUNNER_TEMP/solo apps"
+          export SOLO_BIN_DIR="$RUNNER_TEMP/solo bin"
+          v="${GITHUB_REF_NAME#v}"
+          # The script arrives on standard input, as it does with  curl ... | sh
+          SOLO_SETUP_ARCHIVE="$PWD/dl/SOLO-$v-mac-linux.tar.gz" sh < dl/get-solo.sh
+          test -x "$SOLO_INSTALL_ROOT/env/bin/solo-desktop"
+
+      - name: The installed copy starts and answers
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          "$SOLO_INSTALL_ROOT/env/bin/python" -W ignore -c "import batman, celerite2, lightkurve, numba, wotan; print('science parts load')"
+          "$SOLO_INSTALL_ROOT/env/bin/solo" app --demo --no-browser --port 8770 > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8770/api/health -o "$RUNNER_TEMP/health.json"; then break; fi
+            sleep 2
+          done
+          if ! grep -q "\"version\":\"$v\"" "$RUNNER_TEMP/health.json"; then
+            echo "SOLO did not answer as version $v"; cat "$RUNNER_TEMP/health.json" "$RUNNER_TEMP/app.log" || true
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/health.json"; echo
+          grep -q '"ok":true' "$RUNNER_TEMP/health.json"
+          curl -sf http://127.0.0.1:8770/api/runs -o "$RUNNER_TEMP/runs.json"
+          grep -q demo_example "$RUNNER_TEMP/runs.json"
+          curl -sf http://127.0.0.1:8770/ -o "$RUNNER_TEMP/page.html"
+          grep -q "<title>SOLO" "$RUNNER_TEMP/page.html"
+          echo "Ask SOLO on this system:"; curl -s http://127.0.0.1:8770/api/ai || true; echo
+          pkill -f "solo app --demo" || true
+
+      - name: A real search of one star with a known planet
+        # Needs NASA's archive, so a failure here does not stop the release.
+        continue-on-error: true
+        run: |
+          "$SOLO_INSTALL_ROOT/env/bin/solo" search --tic 261136679 --sectors 1
+
+      - name: Uninstall with the one line
+        run: |
+          sh -s -- --uninstall < dl/get-solo.sh
+          test ! -e "$SOLO_INSTALL_ROOT"
+
+      - name: The AppImage sets SOLO up and opens it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          chmod +x "dl/SOLO-$v-x86_64.AppImage"
+          # Its own default folders this time, exactly as after a double-click.
+          unset SOLO_INSTALL_ROOT SOLO_APPS_DIR SOLO_BIN_DIR
+          APPIMAGE_EXTRACT_AND_RUN=1 "dl/SOLO-$v-x86_64.AppImage" > "$RUNNER_TEMP/appimage.log" 2>&1 &
+          for i in $(seq 1 450); do
+            if curl -sf http://127.0.0.1:8765/api/health -o "$RUNNER_TEMP/health2.json"; then break; fi
+            sleep 2
+          done
+          if ! grep -q "\"version\":\"$v\"" "$RUNNER_TEMP/health2.json"; then
+            echo "SOLO from the AppImage did not answer as version $v"
+            cat "$RUNNER_TEMP/appimage.log" "$HOME/.local/share/solo-app/setup.log" || true
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/health2.json"; echo
+          test -f "$HOME/.local/share/applications/solo.desktop"
+          pkill -f solo-desktop || true
+
+      - name: SOLO.app from the .dmg sets SOLO up and opens it (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          hdiutil attach "dl/SOLO-$v-mac.dmg" -mountpoint "$RUNNER_TEMP/dmg" -nobrowse -quiet
+          unset SOLO_INSTALL_ROOT SOLO_APPS_DIR SOLO_BIN_DIR
+          "$RUNNER_TEMP/dmg/SOLO.app/Contents/MacOS/SOLO" > "$RUNNER_TEMP/macapp.log" 2>&1 &
+          for i in $(seq 1 450); do
+            if curl -sf http://127.0.0.1:8765/api/health -o "$RUNNER_TEMP/health2.json"; then break; fi
+            sleep 2
+          done
+          if ! grep -q "\"version\":\"$v\"" "$RUNNER_TEMP/health2.json"; then
+            echo "SOLO from SOLO.app did not answer as version $v"
+            cat "$RUNNER_TEMP/macapp.log" "$HOME/Library/Application Support/SOLO-app/setup.log" || true
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/health2.json"; echo
+          pkill -f solo-desktop || true
+          hdiutil detach "$RUNNER_TEMP/dmg" -quiet || true
+
+  test-windows:
+    # The one-line install and the Setup file, from the files of the draft release.
+    name: try the downloads on windows-latest
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download this release's files
+        shell: pwsh
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart("v")
+          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --dir dl `
+            --pattern get-solo.ps1 --pattern "SOLO-$v-windows-files.zip" --pattern "SOLO-Setup-$v-windows.zip"
+          Get-ChildItem dl
+
+      - name: One-line install into a trial folder (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart("v")
+          $trial = Join-Path $env:RUNNER_TEMP "solo trial"
+          $env:SOLO_SETUP_TRIAL = $trial
+          $env:SOLO_SETUP_ZIP = (Resolve-Path "dl\SOLO-$v-windows-files.zip").Path
+          # The script arrives as text, as it does with  irm ... | iex
+          Get-Content -Raw dl\get-solo.ps1 | Invoke-Expression
+          foreach ($need in "env\Scripts\solo-desktop.exe", "shortcuts\SOLO.lnk", "uninstall.ps1") {
+            if (-not (Test-Path (Join-Path $trial $need))) { throw "The one-line install did not make $need" }
+          }
+
+      - name: The trial copy starts and answers
+        shell: powershell
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart("v")
+          $trial = Join-Path $env:RUNNER_TEMP "solo trial"
+          $env:SOLO_APP_HOME = Join-Path $env:RUNNER_TEMP "solo home"
+          $env:SOLO_DATA_DIR = Join-Path $env:RUNNER_TEMP "solo data"
+          & "$trial\env\Scripts\python.exe" -W ignore -c "import batman, celerite2, lightkurve, numba, wotan; print('science parts load')"
+          if ($LASTEXITCODE -ne 0) { throw "a science part did not load" }
+          $app = Start-Process -FilePath "$trial\env\Scripts\solo.exe" -ArgumentList "app", "--demo", "--no-browser", "--port", "8770" -PassThru -WindowStyle Hidden
+          $health = $null
+          foreach ($i in 1..90) {
+            try { $health = Invoke-RestMethod -Uri "http://127.0.0.1:8770/api/health" -TimeoutSec 3; break } catch { Start-Sleep -Seconds 2 }
+          }
+          if (-not $health -or -not $health.ok) { throw "SOLO did not answer" }
+          if ($health.version -ne $v) { throw "SOLO answered as version $($health.version), not $v" }
+          $runs = Invoke-RestMethod -Uri "http://127.0.0.1:8770/api/runs"
+          if (-not ($runs | Where-Object { $_.run_id -eq "demo_example" })) { throw "the example run is missing" }
+          # The starter in env\Scripts runs Python as a child: stop both.
+          & taskkill.exe /PID $app.Id /T /F | Out-Null
+          Start-Sleep -Seconds 3
+          $global:LASTEXITCODE = 0
+
+      - name: Uninstall the trial copy
+        shell: powershell
+        run: |
+          $trial = Join-Path $env:RUNNER_TEMP "solo trial"
+          $command = (Get-ItemProperty "HKCU:\Software\SOLO-trial\Uninstall").UninstallString
+          cmd.exe /c $command
+          if (Test-Path $trial) { throw "The uninstall left $trial behind" }
+
+      - name: The Setup file installs SOLO, SOLO opens, and Setup's uninstaller removes it
+        shell: powershell
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart("v")
+          Expand-Archive "dl\SOLO-Setup-$v-windows.zip" -DestinationPath dl\setup
+          $setup = (Resolve-Path "dl\setup\SOLO-Setup-$v.exe").Path
+          $run = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "Setup ended with code $($run.ExitCode)" }
+          $home1 = Join-Path $env:LOCALAPPDATA "Programs\SOLO"
+          $py = Join-Path $home1 "python\cpython-3.12-windows-x86_64-none\pythonw.exe"
+          foreach ($need in $py, (Join-Path $home1 "env\Scripts\solo-desktop.exe"), (Join-Path $home1 "Uninstall SOLO.exe")) {
+            if (-not (Test-Path $need)) { throw "Setup did not make $need" }
+          }
+          # Open it the way the Start menu shortcut does.
+          $env:SOLO_APP_HOME = Join-Path $env:RUNNER_TEMP "solo home 2"
+          $env:SOLO_DATA_DIR = Join-Path $env:RUNNER_TEMP "solo data 2"
+          Start-Process -FilePath $py -ArgumentList "-I", "`"$home1\app\solo\app\launcher.py`""
+          $health = $null
+          foreach ($i in 1..90) {
+            try { $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/health" -TimeoutSec 3; break } catch { Start-Sleep -Seconds 2 }
+          }
+          if (-not $health -or $health.version -ne $v) { throw "SOLO from Setup did not answer as version $v" }
+          Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.ExecutablePath -like "$home1\*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Start-Sleep -Seconds 3
+          # _?= makes the uninstaller wait instead of handing over to a copy of itself.
+          $un = Start-Process -FilePath (Join-Path $home1 "Uninstall SOLO.exe") -ArgumentList "/S", "_?=$home1" -Wait -PassThru
+          if ($un.ExitCode -ne 0) { throw "The uninstaller ended with code $($un.ExitCode)" }
+          if (Test-Path (Join-Path $home1 "env")) { throw "The uninstaller left SOLO's parts behind" }
+
+  publish:
+    # Every download was installed and opened on its own system: show the release.
+    needs: [test-mac-linux, test-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

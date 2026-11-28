@@ -13,6 +13,18 @@ say() {  # a plain macOS dialog
   osascript -e "display dialog \"$1\" with title \"SOLO\" buttons {$2} default button 1 with icon note" 2>/dev/null
 }
 
+# Two parts SOLO needs are only made for Macs with an Apple chip and macOS 14 or newer.
+# Say so before any download starts.
+if [ "$(uname -m)" != arm64 ]; then
+  say "SOLO needs a Mac with an Apple chip (M1 or newer). This Mac has an Intel chip, and two parts SOLO needs are not made for Intel Macs." '"OK"'
+  exit 1
+fi
+mac="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)"
+if [ -n "$mac" ] && [ "$mac" -lt 14 ] 2>/dev/null; then
+  say "SOLO needs macOS 14 (Sonoma) or newer." '"OK"'
+  exit 1
+fi
+
 mkdir -p "$root"
 log="$root/setup.log"
 osascript -e 'display dialog "SOLO is setting itself up. It takes a few minutes the first time and needs the internet.

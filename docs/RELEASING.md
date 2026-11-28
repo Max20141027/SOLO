@@ -5,9 +5,16 @@ Notes for whoever publishes a SOLO release.
 ## What is in place
 - Windows installer (`install/windows/build_installer.sh`), Mac and Linux install
   script (`install/install.sh`).
-- Windows one-line install (`install/windows/get-solo.ps1`): the same build packs the
-  files it downloads and fills in the version and their checksum. With no Setup file
-  there is no "Windows protected your PC" box. It only works from a public release.
+- One-line installs: `install/windows/get-solo.ps1` for Windows and
+  `install/get-solo.sh` for macOS and Linux. The release build packs the files they
+  download and fills in the version and the checksum. With no Setup or app file to
+  download there is no Windows or Apple warning. They only work from a public release.
+- Every release is tried first: the build is saved as a draft, each download is
+  installed and opened on a Windows, a Mac and a Linux machine, and the release is
+  published only if all of that worked.
+- Which computers: Windows 10 or 11 (64-bit), Macs with an Apple chip and macOS 14 or
+  newer, Linux on 64-bit Intel or AMD. `batman-package` and `onnxruntime` have no
+  files for Intel Macs, older macOS or ARM Linux, and no source to build from.
 - Mac drag-to-Applications app (`install/mac/build_app.sh`, makes a .dmg on a Mac) and
   Linux AppImage (`install/linux/build_appimage.sh`). Both set SOLO up the first time
   they open, with no Terminal.
@@ -31,7 +38,11 @@ Notes for whoever publishes a SOLO release.
    `git tag v1.0.0 && git push origin v1.0.0`.
 3. The release workflow checks the tag, version and changelog agree, builds
    `SOLO-Setup-<v>-windows.zip`, `SOLO-<v>-mac.dmg`, `SOLO-<v>-x86_64.AppImage`,
-   `SOLO-<v>-mac-linux.zip`, `get-solo.ps1` with `SOLO-<v>-windows-files.zip` (the
-   one-line install) and `SHA256SUMS.txt`, and publishes the release.
+   `SOLO-<v>-mac-linux.zip`, the one-line installs (`get-solo.ps1` with
+   `SOLO-<v>-windows-files.zip`, `get-solo.sh` with `SOLO-<v>-mac-linux.tar.gz`) and
+   `SHA256SUMS.txt`, and saves them as a draft release. It then installs and opens
+   them on a Windows, a Mac and a Linux machine, and publishes the release if all
+   of that worked. If a test fails, the draft stays hidden: fix the problem and
+   release the next version number. The hidden draft can be deleted.
 4. Everyone's SOLO, including copies with no GitHub key, then updates from releases.
    The owner's Downloads page counts each download.

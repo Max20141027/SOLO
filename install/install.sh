@@ -6,6 +6,9 @@
 #   Linux: ~/.local/share/solo-app, a menu entry, and ~/.local/bin/solo-desktop
 #   macOS: ~/Library/Application Support/SOLO-app and ~/Applications/SOLO.app
 # Remove it again with:  sh install/install.sh --uninstall
+# (the installed copy keeps this file: <SOLO folder>/app/install/install.sh).
+# It works on Linux with a 64-bit Intel or AMD chip, and on Macs with an Apple chip
+# and macOS 14 or newer.
 set -eu
 
 UV_VERSION="${UV_VERSION:-0.11.32}"
@@ -52,11 +55,29 @@ sha256() {
   else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
 
+# Two parts SOLO needs (the transit model and the engine behind Ask SOLO) are only
+# published ready-made for some systems, with no source to build from. Say so here,
+# in plain words, instead of failing later with a long error from the installer.
 case "$os-$arch" in
-  Darwin-arm64) target="aarch64-apple-darwin" ;;
-  Darwin-x86_64) target="x86_64-apple-darwin" ;;
+  Darwin-arm64)
+    target="aarch64-apple-darwin"
+    mac="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)"
+    if [ -n "$mac" ] && [ "$mac" -lt 14 ] 2>/dev/null; then
+      echo "SOLO needs macOS 14 (Sonoma) or newer. This Mac has macOS $(sw_vers -productVersion)." >&2
+      exit 1
+    fi
+    ;;
+  Darwin-x86_64)
+    echo "SOLO needs a Mac with an Apple chip (M1 or newer). This Mac has an Intel chip," >&2
+    echo "and two parts SOLO needs are not made for Intel Macs." >&2
+    exit 1
+    ;;
   Linux-x86_64) target="x86_64-unknown-linux-gnu" ;;
-  Linux-aarch64 | Linux-arm64) target="aarch64-unknown-linux-gnu" ;;
+  Linux-aarch64 | Linux-arm64)
+    echo "SOLO needs a 64-bit Intel or AMD computer on Linux. This one has an ARM chip" >&2
+    echo "(like a Raspberry Pi), and two parts SOLO needs are not made for it yet." >&2
+    exit 1
+    ;;
   *) echo "Sorry, SOLO has no installer for $os on $arch yet." >&2; exit 1 ;;
 esac
 
@@ -122,7 +143,7 @@ EOF
   <key>CFBundleExecutable</key><string>SOLO</string>
   <key>CFBundleIconFile</key><string>solo</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 EOF
   where="Open SOLO from your Applications folder ($app)."
@@ -145,4 +166,5 @@ fi
 
 echo
 echo "Done. $where"
-echo "SOLO keeps itself up to date. To remove it: sh install/install.sh --uninstall"
+echo "SOLO keeps itself up to date. To remove it:"
+echo "    sh \"$root/app/install/install.sh\" --uninstall"

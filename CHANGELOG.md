@@ -2,6 +2,12 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.5.12 (2026-11-28)
+- New: a one-line install for macOS and Linux, like the Windows one. Paste one line from the README into a terminal. It checks its download against the release's checksum and then runs SOLO's own install script.
+- Honest about which computers SOLO runs on: Windows 10 or 11, Macs with an Apple chip and macOS 14 or newer, and Linux on 64-bit Intel or AMD computers. On an Intel Mac, on macOS 13 or older, and on ARM computers such as a Raspberry Pi, two parts SOLO needs do not exist, and the set-up used to fail there with a long error. It now says so in one plain sentence before anything is downloaded. The README said "macOS 11 or newer", which was wrong.
+- Every release is now tried before anyone gets it. GitHub installs each download on a real Windows, Mac and Linux machine, opens SOLO and checks that it answers. Only then does the release become visible, so a broken build stays hidden.
+- The Mac and Linux install now prints the exact command that removes SOLO again.
+
 ## 0.5.11 (2026-11-28)
 - New: a one-line install for Windows. Open PowerShell, paste one line from the README and press Enter. It sets SOLO up exactly as Setup does (same folder, own Python, Start menu and desktop shortcuts, an entry under Settings > Apps), but with no Setup file, so Windows has nothing to show its blue "Windows protected your PC" box for. It checks its download against the release's checksum, tries again by itself when a part is blocked for a moment, and refuses to run while SOLO is open. Pasting the line again repairs an install. It works once a public release exists.
 - Nothing changes inside SOLO itself.
