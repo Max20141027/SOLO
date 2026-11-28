@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Callable
 from pathlib import Path
+
+# On GitHub's build machines the command-line helper colours its help text, which puts
+# control codes between the letters the tests look for. This has to be set before the
+# helper is first imported, so it stands here, above the other imports.
+os.environ.setdefault("_TYPER_FORCE_DISABLE_TERMINAL", "1")
 
 import numpy as np
 import pytest
@@ -26,6 +32,10 @@ def _ignore_local_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("solo.config.LOCAL_CONFIG_NAME", "local.disabled.yaml")
     monkeypatch.setenv("SOLO_IGNORE_LOCAL_CONFIG", "1")
     monkeypatch.delenv("SOLO_DRIVE_LABEL", raising=False)
+    # SOLO keeps 50 GB of the data drive free. A test must not pass or fail by how full
+    # this computer's disk happens to be (GitHub's machines have about 17 GB free), so the
+    # tests run with no floor. A test about the floor sets its own on the settings it uses.
+    monkeypatch.setenv("SOLO_DISK_FLOOR_GB", "0")
 
 
 @pytest.fixture(autouse=True)

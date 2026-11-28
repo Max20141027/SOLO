@@ -117,6 +117,10 @@ the folder in the `SOLO_DATA_DIR` environment variable.
   block comes and goes: waiting a minute and trying again has always worked in
   our tests. SOLO's updater retries by itself and keeps the old version if an
   update cannot be installed.
+- **Free disk space.** SOLO always leaves 50 GB of the data drive free, and
+  refuses any download that would go below that, even a small one. On a small
+  disk, lower the amount by setting the environment variable
+  `SOLO_DISK_FLOOR_GB` (for example to `10`) before starting SOLO.
 - **Planet models.** The two "planet models" that give dips a second opinion
   are separate files that are not part of this repository yet. Without them
   SOLO works as usual and the Planet models page stays empty.

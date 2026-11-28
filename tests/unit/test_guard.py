@@ -194,7 +194,8 @@ def test_require_drive_message_names_the_drive_letter(gcfg: SoloConfig, drive: F
     drive.mounted = False
     with pytest.raises(DriveNotConnected) as caught:
         require_drive(gcfg, action="x", resume_hint=HINT)
-    letter = Path(gcfg.data.root).absolute().drive
+    root = Path(gcfg.data.root).absolute()
+    letter = root.drive or root.anchor  # "D:" on Windows, "/" elsewhere
     assert f"({letter})" in str(caught.value)
 
 

@@ -2,6 +2,10 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.5.10 (2026-11-28)
+- New: on a small disk you can lower the free space SOLO always keeps on the data drive (50 GB) by setting `SOLO_DISK_FLOOR_GB` before starting SOLO, for example to `10`. Until now every download was refused on a drive with less than 50 GB free, however small the download.
+- SOLO's own tests now pass on GitHub's test machines, which have small disks and write help text with colour codes. Nothing else changes inside SOLO.
+
 ## 0.5.9 (2026-11-28)
 - Fixed: the Linux download (AppImage) could not be built, because a small checking tool was missing on the build machine. Nothing changes inside SOLO itself.
 

@@ -848,6 +848,7 @@ def test_fetch_dry_run_flags_the_disk_floor(
 ) -> None:
     fake_plan_files(monkeypatch, paths, 12)
     forbid_download(monkeypatch)
+    monkeypatch.delenv("SOLO_DISK_FLOOR_GB", raising=False)  # this test sets the floor by file
     result = invoke(
         paths, "fetch", "--sector", "2", "--dry-run", "--yes", data={"disk_floor_gb": 1.0e9}
     )

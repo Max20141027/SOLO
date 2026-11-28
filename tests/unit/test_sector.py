@@ -810,9 +810,13 @@ def test_process_star_lets_a_missing_drive_pause_the_job(
 
 
 def test_process_star_turns_a_blocked_download_into_a_pause(
-    scfg: SoloConfig, server: ThreadingHTTPServer, tmp_path: Path
+    scfg: SoloConfig,
+    server: ThreadingHTTPServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     env = build_env(scfg, server, STARS)
+    monkeypatch.delenv("SOLO_DISK_FLOOR_GB", raising=False)  # the floor comes from the file here
     scfg.data.disk_floor_gb = 1.0e9
     params = write_config(scfg, tmp_path)
     with pytest.raises(DownloadPaused, match="disk_floor_gb") as caught:
@@ -1011,9 +1015,10 @@ def test_run_sector_pauses_when_the_drive_goes_away_and_resumes_afterwards(
 
 
 def test_run_sector_pauses_at_the_disk_floor_without_failing_items_and_resumes(
-    scfg: SoloConfig, server: ThreadingHTTPServer
+    scfg: SoloConfig, server: ThreadingHTTPServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env = build_env(scfg, server, STARS, registered=[TIC_DIP])
+    monkeypatch.delenv("SOLO_DISK_FLOOR_GB", raising=False)  # the floor comes from the file here
     scfg.data.disk_floor_gb = 1.0e9
     run_dir = run_default_sector(scfg, "smoke_floor")
     info = sector_json(run_dir)

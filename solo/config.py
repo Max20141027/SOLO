@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -48,6 +49,12 @@ class DataConfig(_Strict):
         label = os.environ.get("SOLO_DRIVE_LABEL")
         if label:
             self.drive_label = label
+        # How much free space SOLO always leaves on the data drive. The environment
+        # setting wins over the file, like the data folder: handy on a small disk.
+        floor = os.environ.get("SOLO_DISK_FLOOR_GB")
+        if floor:
+            with contextlib.suppress(ValueError):
+                self.disk_floor_gb = max(0.0, float(floor))
         env = os.environ.get("SOLO_DATA_DIR")
         if env:
             self.data_dir = Path(env)
