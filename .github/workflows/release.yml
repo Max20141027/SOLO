@@ -66,7 +66,10 @@ jobs:
           exit 1
 
       - name: Build the Linux AppImage
-        run: sh install/linux/build_appimage.sh
+        # appimagetool checks the menu entry with desktop-file-validate and stops without it.
+        run: |
+          sudo apt-get install -y -q desktop-file-utils file
+          sh install/linux/build_appimage.sh
 
       - uses: actions/download-artifact@v4
         with:

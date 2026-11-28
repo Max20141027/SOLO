@@ -6,7 +6,7 @@ type: software
 authors:
   - given-names: Maxwell
     family-names: Gergely
-version: 0.5.8
+version: 0.5.9
 date-released: 2026-11-28
 license: MIT
 keywords:

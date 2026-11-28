@@ -2,6 +2,9 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.5.9 (2026-11-28)
+- Fixed: the Linux download (AppImage) could not be built, because a small checking tool was missing on the build machine. Nothing changes inside SOLO itself.
+
 ## 0.5.8 (2026-11-28)
 - Fixed: the Windows installer could not be built since 0.5.2. A quoting mistake in the installer script stopped the build, so no new installer file could be made. Copies that were already installed kept updating and were not affected.
 - "Report a problem" now leaves out two kinds of harmless log lines that used to fill the report and hide the real error, and hides folder names however they are written in the log.
