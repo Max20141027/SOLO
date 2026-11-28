@@ -44,7 +44,8 @@ jobs:
         run: echo "SOLO_DATA_DIR=${RUNNER_TEMP}/solo_data" >> "$GITHUB_ENV"
 
       - name: Sync the locked environment
-        run: uv sync --extra fit --group dev --locked
+        # With the app's parts too, so the app's own tests run instead of being skipped.
+        run: uv sync --extra fit --extra app --group dev --locked
 
       - name: Lint (ruff check)
         run: uv run ruff check .

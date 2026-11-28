@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 from solo.app.device import recommend
 from solo.app.jobs import JobRunner, build_args
