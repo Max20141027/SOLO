@@ -2,6 +2,10 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.6.0 (2026-11-28)
+- The first public version. SOLO's code is now open to everyone on GitHub. The one-line installs work from this version on, and SOLO updates itself from the public releases without a GitHub key.
+- Nothing changes inside SOLO since 0.5.13. The README now also names the site that the Ask SOLO model is downloaded from.
+
 ## 0.5.13 (2026-11-28)
 - The test that every release goes through now also runs the Windows one-line install the normal way: into the real folder, with the Start menu and desktop shortcuts and the entry under Settings > Apps. It checks that SOLO opens by itself and that the Apps entry removes everything again. Nothing changes inside SOLO.
 

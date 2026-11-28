@@ -136,6 +136,9 @@ the folder in the `SOLO_DATA_DIR` environment variable.
   IMCCE and NASA JPL. Those services see your internet address and which stars
   you ask about, as with any website.
 - It asks GitHub whether a newer SOLO exists and asks you before installing it.
+- If you switch on Ask SOLO, its language model (2.8 GB) is downloaded once from
+  its public page on Hugging Face. Your questions are answered on your computer
+  and go nowhere.
 - "Report a problem" opens a GitHub page with the report filled in. Nothing is
   sent until you press the button there, and reports on GitHub are public.
 
