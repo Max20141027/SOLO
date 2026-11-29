@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import Intro from "../components/Intro";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, UPDATE_CHANGED } from "../api";
 import { useLoad } from "../hooks";
 import { ErrorNote, Loading, PageHeader } from "../components/Shell";
 import { useTheme } from "../theme";
@@ -23,27 +23,21 @@ export default function Settings() {
   }, [s.data]);
   const demo = !!health.data?.demo;
   const up = useLoad(() => api.update(), []);
-  const [key, setKey] = useState("");
   const [upMsg, setUpMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const saveKey = async (value: string) => {
+  const checkNow = async () => {
     setUpMsg(null);
     try {
-      await api.saveSettings({ github_token: value });
-      setKey("");
-      s.reload();
       const st = await api.updateCheck();
       up.setData(st);
-      setUpMsg(st.status === "error" ? { ok: false, text: st.error ?? "check failed" } : { ok: true, text: value ? "Key saved and working." : "Key removed." });
+      // The bar at the top keeps its own copy of this; tell it to look now, not in a minute.
+      window.dispatchEvent(new Event(UPDATE_CHANGED));
+      if (st.status === "error") setUpMsg({ ok: false, text: st.error ?? "check failed" });
+      else if (st.status !== "available") setUpMsg({ ok: true, text: "You have the newest version." });
+      else if (st.can_install) setUpMsg({ ok: true, text: `SOLO ${st.version} is ready. Press "Update now" in the bar at the top of the window.` });
+      else setUpMsg({ ok: true, text: `SOLO ${st.version} is out, but this copy can't update itself. Install it again from SOLO's GitHub page.` });
     } catch (e) {
       setUpMsg({ ok: false, text: (e as Error).message });
     }
-  };
-  const checkNow = async () => {
-    setUpMsg(null);
-    const st = await api.updateCheck();
-    up.setData(st);
-    if (st.status === "error") setUpMsg({ ok: false, text: st.error ?? "check failed" });
-    else setUpMsg({ ok: true, text: st.status === "available" ? `SOLO ${st.version} is ready (see the bar at the top).` : "You have the newest version." });
   };
   const u = up.data;
 
@@ -127,21 +121,7 @@ export default function Settings() {
               </label>
             </div>
             {u && !u.can_install && <p className="mb-2 text-xs text-faint">This copy of SOLO was not set up by the installer, so it can't update itself.</p>}
-            <div className="mt-4">
-              <div className="mb-1 text-sm">GitHub key <span className="text-muted">(only while SOLO's code is private)</span></div>
-              <p className="mb-2 text-xs text-muted">
-                {s.data.has_github_token
-                  ? "A key is saved on this computer. It is never shown again or sent anywhere except GitHub."
-                  : "No key saved, so SOLO looks for public releases. Once SOLO is public, no key is needed."}
-              </p>
-              <div className="flex gap-2">
-                <input className="field num min-w-0 flex-1" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value.trim())}
-                  placeholder={s.data.has_github_token ? "saved" : "github_pat_..."} disabled={demo} aria-label="GitHub key" />
-                <button className="btn" disabled={demo || !key} onClick={() => saveKey(key)}>Save key</button>
-                {s.data.has_github_token && <button className="btn" disabled={demo} onClick={() => saveKey("")}>Remove</button>}
-              </div>
-            </div>
-            {upMsg && <p className={`mt-2 text-sm ${upMsg.ok ? "text-good" : "text-bad"}`}>{upMsg.text}</p>}
+            {upMsg &&<p className={`mt-2 text-sm ${upMsg.ok ? "text-good" : "text-bad"}`}>{upMsg.text}</p>}
           </section>
 
           <AiSection />

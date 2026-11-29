@@ -117,9 +117,37 @@ def test_a_release_is_tried_on_every_system_before_it_is_shown() -> None:
         "macos-latest",
         "ubuntu-latest",
     ]
+    # The release is made in one place only, after the tests, from the files they tried.
     text = RELEASE.read_text(encoding="utf-8")
-    assert text.count("--draft ") == 1 and text.count("--draft=false") == 1
-    assert text.index("--draft ") < text.index("--draft=false")
+    assert text.count("gh release create") == 1
+    made_by = [name for name, job in jobs.items() if "gh release create" in str(job)]
+    assert made_by == ["publish"]
+
+    def uses(job: str) -> list[tuple[str, str]]:
+        return [
+            (str(step.get("uses", "")).split("@")[0], str(step.get("with", {}).get("name", "")))
+            for step in jobs[job]["steps"]
+            if "uses" in step
+        ]
+
+    assert ("actions/upload-artifact", "downloads") in uses("release")
+    for tester in ("test-mac-linux", "test-windows", "publish"):
+        assert ("actions/download-artifact", "downloads") in uses(tester)
+    # The test machines must not fetch from the release page: that would count as downloads.
+    assert "gh release download" not in text
+
+
+def test_the_release_carries_a_file_for_updates_that_the_app_asks_for() -> None:
+    from solo.app.updater import INSTALL_FILES, SUMS_FILE, UPDATE_FILE
+
+    release = RELEASE.read_text(encoding="utf-8")
+    assert f'"dist/SOLO-$v{UPDATE_FILE}"' in release
+    assert SUMS_FILE in release
+    for ending in INSTALL_FILES:
+        # Every kind of install file the app counts is a file the release really makes.
+        assert ending in release or ending in (WINDOWS / "build_installer.sh").read_text(
+            encoding="utf-8"
+        )
 
 
 def _sh() -> str | None:

@@ -3,13 +3,14 @@
 # Runs only when a version tag such as v1.0.0 is pushed (never on ordinary pushes).
 # The tag must match the version in pyproject.toml and have a CHANGELOG.md entry.
 #
-#   mac, release      build every download and save them as a draft release
+#   mac, release      build every download and hand the files on to the next jobs
 #   test-*            install from those very files, the way a user does, and check
 #                     that SOLO starts and answers
-#   publish           make the release visible, only if every test passed
+#   publish           make the release from the same files, only if every test passed
 #
-# A draft release is invisible to SOLO's updater and to the one-line installs, so a
-# broken build never reaches anyone.
+# Until then no release exists, so a broken build never reaches SOLO's updater or the
+# one-line installs. The test machines take the files from the build, not from the
+# release page, so they do not add to the download counts.
 name: release
 
 on:
@@ -95,6 +96,9 @@ jobs:
           # The one-line install for Windows: its script and the files it downloads.
           cp "install/windows/SOLO-$v-windows-files.zip" install/windows/build/get-solo.ps1 dist/
           git archive --format=zip --prefix="SOLO-$v/" -o "dist/SOLO-$v-mac-linux.zip" HEAD
+          # What an installed SOLO fetches to update itself. A file of its own, so that
+          # GitHub's count of it is the number of copies that updated to this version.
+          cp "dist/SOLO-$v-mac-linux.zip" "dist/SOLO-$v-update.zip"
           # The one-line install for macOS and Linux: the same files as a .tar.gz, and the
           # script with this version and that file's checksum filled in.
           git archive --format=tar.gz --prefix="SOLO-$v/" -o "dist/SOLO-$v-mac-linux.tar.gz" HEAD
@@ -103,18 +107,26 @@ jobs:
           if grep -q '@VERSION@\|@SHA256@' dist/get-solo.sh; then
             echo "get-solo.sh still has an unfilled placeholder" >&2; exit 1
           fi
-          (cd dist && sha256sum * > SHA256SUMS.txt)
+          # Written next door first, so the list does not try to include itself.
+          (cd dist && sha256sum * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt .)
 
-      - name: Save the downloads as a draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          v="${{ steps.meta.outputs.version }}"
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --title "SOLO $v" --notes-file notes.md
+      - name: Hand the downloads on to the test machines
+        uses: actions/upload-artifact@v4
+        with:
+          name: downloads
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Hand on the release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
 
   test-mac-linux:
     # The one-line install, then the double-click download (AppImage or SOLO.app), from
-    # the files of the draft release. Scratch folders, so nothing else is in the way.
+    # the files just built. Scratch folders, so nothing else is in the way.
     name: try the downloads on ${{ matrix.os }}
     needs: release
     runs-on: ${{ matrix.os }}
@@ -124,17 +136,17 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     env:
-      GH_TOKEN: ${{ github.token }}
       # GitHub's machines have small disks; SOLO normally keeps 50 GB free.
       SOLO_DISK_FLOOR_GB: "2"
     steps:
-      - name: Download this release's files
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir dl \
-            --pattern get-solo.sh --pattern "SOLO-$v-mac-linux.tar.gz" \
-            --pattern "SOLO-$v-x86_64.AppImage" --pattern "SOLO-$v-mac.dmg"
-          ls -l dl
+      - name: Get the files just built
+        uses: actions/download-artifact@v4
+        with:
+          name: downloads
+          path: dl
+
+      - name: List them
+        run: ls -l dl
 
       - name: One-line install into scratch folders
         run: |
@@ -227,21 +239,21 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/dmg" -quiet || true
 
   test-windows:
-    # The one-line install and the Setup file, from the files of the draft release.
+    # The one-line install and the Setup file, from the files just built.
     name: try the downloads on windows-latest
     needs: release
     runs-on: windows-latest
     timeout-minutes: 45
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Download this release's files
+      - name: Get the files just built
+        uses: actions/download-artifact@v4
+        with:
+          name: downloads
+          path: dl
+
+      - name: List them
         shell: pwsh
-        run: |
-          $v = $env:GITHUB_REF_NAME.TrimStart("v")
-          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --dir dl `
-            --pattern get-solo.ps1 --pattern "SOLO-$v-windows-files.zip" --pattern "SOLO-Setup-$v-windows.zip"
-          Get-ChildItem dl
+        run: Get-ChildItem dl
 
       - name: One-line install into a trial folder (Windows PowerShell 5.1)
         shell: powershell
@@ -350,12 +362,31 @@ jobs:
           if (Test-Path (Join-Path $home1 "env")) { throw "The uninstaller left SOLO's parts behind" }
 
   publish:
-    # Every download was installed and opened on its own system: show the release.
+    # Every download was installed and opened on its own system: make the release
+    # from those same files.
     needs: [test-mac-linux, test-windows]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      - name: Get the files that were tested
+        uses: actions/download-artifact@v4
+        with:
+          name: downloads
+          path: dist
+
+      - name: Get the release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: notes
+          path: notes
+
+      - name: Check the files against their checksums once more
+        run: cd dist && sha256sum --check --quiet SHA256SUMS.txt
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "SOLO $v" --notes-file notes/notes.md --verify-tag

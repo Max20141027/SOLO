@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useLoad } from "../hooks";
 import { ErrorNote, Loading, PageHeader } from "../components/Shell";
@@ -17,37 +16,46 @@ export default function Downloads() {
       {data && (
         <div className="max-w-[760px] space-y-7">
           <p className="text-sm">
-            SOLO has been downloaded <span className="num text-lg text-ink">{data.total}</span>{" "}
-            {data.total === 1 ? "time" : "times"}.
+            SOLO has been installed <span className="num text-lg text-ink">{data.installs}</span>{" "}
+            {data.installs === 1 ? "time" : "times"}, and copies of it have updated themselves{" "}
+            <span className="num text-lg text-ink">{data.updates}</span> {data.updates === 1 ? "time" : "times"}.
           </p>
           <section>
             <h2 className="section-title mb-1 border-b border-line pb-1">By version</h2>
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted">
-                <tr><th className="py-1 font-normal">Version</th><th className="font-normal">Date</th><th className="font-normal">Files</th><th className="text-right font-normal">Downloads</th></tr>
+                <tr>
+                  <th className="py-1 font-normal">Version</th>
+                  <th className="font-normal">Date</th>
+                  <th className="text-right font-normal">Installed</th>
+                  <th className="text-right font-normal">Updated to it</th>
+                </tr>
               </thead>
               <tbody>
                 {data.releases.filter((r) => !r.draft).map((r) => (
-                  <tr key={r.version} className="border-t border-line">
+                  <tr key={r.version} className="border-t border-line" title={r.files.map((f) => `${f.name}: ${f.count}`).join("\n")}>
                     <td className="num py-1">{r.version}</td>
                     <td className="num text-muted">{r.date}</td>
-                    <td className="text-muted">{r.files.map((f) => `${f.name} (${f.count})`).join(", ") || "none"}</td>
-                    <td className="num text-right">{r.count}</td>
+                    <td className="num text-right">{r.installs}</td>
+                    <td className="num text-right">{r.updates}</td>
                   </tr>
                 ))}
                 {data.before_releases.map((b) => (
                   <tr key={b.what} className="border-t border-line">
-                    <td className="py-1" colSpan={3}>{b.what}</td>
+                    <td className="py-1" colSpan={2}>{b.what}</td>
                     <td className="num text-right">{b.count}</td>
+                    <td className="num text-right text-faint">–</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </section>
           <p className="text-xs text-muted">
-            GitHub counts each download of a SOLO installer from a release page. SOLO itself never sends anything about the
-            people who use it. Copies passed on by hand aren't counted, and one person downloading twice counts twice. Only
-            your copy can see this page, because it needs the GitHub key in <Link className="link" to="/settings">Settings</Link>.
+            These are GitHub's own counts, which anyone can look up. GitHub counts each time one of SOLO's install files is
+            fetched, and each time a copy of SOLO fetches its update. SOLO itself never sends anything about the people who
+            use it. The numbers are rough: one person installing twice counts twice, copies passed on by hand are not counted,
+            and "updated to it" is only counted for versions after 0.6.2. Versions up to 0.6.1 also include a few fetches by
+            SOLO's own test machines. Hold the mouse over a row to see each file.
           </p>
         </div>
       )}

@@ -209,7 +209,7 @@ export default function Dip() {
         }
         actions={
           <>
-            {!PREVIEW && <button className="btn" onClick={() => saveText(`SOLO_TIC${e.tic_id}_S${e.sector}.txt`, summaryText(runId, d, cite.data?.text ?? ""))}>Save summary</button>}
+            {!PREVIEW && <button className="btn" title="A text file with this dip's numbers, its checks and how to cite SOLO" onClick={() => saveText(`SOLO_TIC${e.tic_id}_S${e.sector}.txt`, summaryText(runId, d, cite.data?.text ?? ""))}>Save summary</button>}
             <div className="seg" role="group" aria-label="Step through dips">
               <button onClick={() => go(-1)} disabled={pos <= 0} title="Previous (k)">←</button>
               <button className="num pointer-events-none" tabIndex={-1}>{pos >= 0 ? `${pos + 1} / ${order.length}` : "–"}</button>

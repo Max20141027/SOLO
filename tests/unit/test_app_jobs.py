@@ -171,70 +171,146 @@ def _zip(files: dict[str, str]) -> bytes:
     return buf.getvalue()
 
 
-def test_private_update_check_and_download(tmp_path: Path, monkeypatch) -> None:
+_NEW_CODE = {"pyproject.toml": "x", "uv.lock": "x", "solo/__init__.py": ""}
+_DL = "https://github.com/Max20141027/SOLO/releases/download/v99.0.0"
+
+
+def _release(update_zip: bytes | None, sums: str | None) -> dict:
+    """What GitHub answers for the latest release, with or without the update file."""
+    assets = []
+    if update_zip is not None:
+        assets.append(
+            {"name": "SOLO-99.0.0-update.zip", "browser_download_url": f"{_DL}/the-update-file"}
+        )
+    if sums is not None:
+        assets.append({"name": "SHA256SUMS.txt", "browser_download_url": f"{_DL}/the-sums"})
+    return {
+        "tag_name": "v99.0.0",
+        "body": "- big fix\n",
+        "zipball_url": "https://api.github.com/repos/Max20141027/SOLO/zipball/v99.0.0",
+        "assets": assets,
+    }
+
+
+def _update_http(update_zip: bytes | None, sums: str | None, code_zip: bytes) -> _Http:
+    return _Http(
+        {
+            "/releases/latest": _Resp(200, js=_release(update_zip, sums)),
+            "/the-update-file": _Resp(200, content=update_zip or b""),
+            "/the-sums": _Resp(200, text=sums or ""),
+            "/zipball/": _Resp(200, content=code_zip),
+        }
+    )
+
+
+def _installed(tmp_path: Path, monkeypatch) -> Path:
     root = tmp_path / "inst"
     (root / "app").mkdir(parents=True)
     monkeypatch.setenv("SOLO_INSTALL_DIR", str(root))
-    http = _Http(
-        {
-            "pyproject.toml": _Resp(200, text='[project]\nversion = "99.0.0"\n'),
-            "CHANGELOG.md": _Resp(200, text="## 99.0.0 (2030-01-01)\n- big fix\n## 0.0.1\n- old\n"),
-            "/zipball/": _Resp(
-                200,
-                content=_zip({"pyproject.toml": "x", "uv.lock": "x", "solo/__init__.py": ""}),
-            ),
-        }
-    )
-    settings = {"github_token": "ghp_test"}
-    um = UpdateManager(tmp_path / "home", lambda: settings, runner=None, http=http)
+    return root
+
+
+def test_an_update_comes_from_the_release_and_needs_no_key(tmp_path: Path, monkeypatch) -> None:
+    import hashlib
+
+    root = _installed(tmp_path, monkeypatch)
+    update = _zip({**_NEW_CODE, "from": "the update file"})
+    sums = f"{hashlib.sha256(update).hexdigest()}  SOLO-99.0.0-update.zip\nabc  other.zip\n"
+    http = _update_http(update, sums, _zip({**_NEW_CODE, "from": "the code zip"}))
+    # A key left in the settings from the private days is not sent anywhere.
+    um = UpdateManager(tmp_path / "home", lambda: {"github_token": "ghp_old"}, None, http=http)
     st = um.check()
-    assert st["status"] == "available" and st["version"] == "99.0.0" and st["source"] == "private"
+    assert st["status"] == "available" and st["version"] == "99.0.0"
     assert [c["version"] for c in st["changes"]] == ["99.0.0"]
-    assert http.seen[0][1]["Authorization"] == "Bearer ghp_test"
-    assert "ghp_test" not in json.dumps(st)
+    assert "source" not in st and not any("url" in key for key in st)
     um._download(root)
-    assert (root / "app.new" / "solo" / "__init__.py").is_file()
+    assert (root / "app.new" / "from").read_text() == "the update file"
+    assert [url.rsplit("/", 1)[-1] for url, _ in http.seen] == [
+        "latest",
+        "the-update-file",
+        "the-sums",
+    ]
+    assert not any("Authorization" in headers for _, headers in http.seen)
 
 
-def test_public_update_without_key_explains_itself(tmp_path: Path) -> None:
-    um = UpdateManager(tmp_path, lambda: {}, runner=None, http=_Http({}))
+def test_a_damaged_update_file_is_not_installed(tmp_path: Path, monkeypatch) -> None:
+    root = _installed(tmp_path, monkeypatch)
+    update = _zip({**_NEW_CODE, "from": "the update file"})
+    sums = f"{'0' * 64}  SOLO-99.0.0-update.zip\n"
+    http = _update_http(update, sums, _zip({**_NEW_CODE, "from": "the code zip"}))
+    um = UpdateManager(tmp_path / "home", dict, None, http=http)
+    um.check()
+    um._download(root)
+    # SOLO took GitHub's own copy of the code instead, so the copy is not stuck.
+    assert (root / "app.new" / "from").read_text() == "the code zip"
+
+
+def test_a_release_without_an_update_file_still_updates(tmp_path: Path, monkeypatch) -> None:
+    root = _installed(tmp_path, monkeypatch)
+    http = _update_http(None, None, _zip({**_NEW_CODE, "from": "the code zip"}))
+    um = UpdateManager(tmp_path / "home", dict, None, http=http)
+    assert um.check()["status"] == "available"
+    um._download(root)
+    assert (root / "app.new" / "from").read_text() == "the code zip"
+    assert [url.rsplit("/", 1)[-1] for url, _ in http.seen] == ["latest", "v99.0.0"]
+
+
+def test_an_update_check_that_cannot_reach_a_release_explains_itself(tmp_path: Path) -> None:
+    um = UpdateManager(tmp_path, dict, runner=None, http=_Http({}))
     st = um.check()
-    assert st["status"] == "error" and "key" in st["error"]
+    assert st["status"] == "error" and "no release" in st["error"]
+    busy = UpdateManager(tmp_path, dict, None, http=_Http({"/releases/latest": _Resp(403)}))
+    assert "try again later" in busy.check()["error"]
 
 
-def test_download_counts_owner_only(tmp_path: Path) -> None:
+def test_download_counts_tell_installs_from_updates(tmp_path: Path) -> None:
     rels = [
         {
-            "tag_name": "v0.3.0",
+            "tag_name": "v0.7.0",
             "published_at": "2026-12-01T00:00:00Z",
             "assets": [
-                {"name": "SOLO-Setup-0.3.0.zip", "download_count": 4},
-                {"name": "SOLO-mac.zip", "download_count": 2},
+                {"name": "get-solo.ps1", "download_count": 9},
+                {"name": "SOLO-0.7.0-windows-files.zip", "download_count": 5},
+                {"name": "SOLO-Setup-0.7.0-windows.zip", "download_count": 4},
+                {"name": "SOLO-0.7.0-mac-linux.tar.gz", "download_count": 3},
+                {"name": "SOLO-0.7.0-mac.dmg", "download_count": 2},
+                {"name": "SOLO-0.7.0-x86_64.AppImage", "download_count": 1},
+                {"name": "SOLO-0.7.0-update.zip", "download_count": 40},
+                {"name": "SHA256SUMS.txt", "download_count": 41},
             ],
         },
-        {"tag_name": "v0.2.9", "assets": []},
+        {"tag_name": "v0.6.9", "assets": []},
     ]
-    um = UpdateManager(
-        tmp_path,
-        lambda: {"github_token": "k"},
-        runner=None,
-        http=_Http({"/releases": _Resp(200, js=rels)}),
-    )
+    um = UpdateManager(tmp_path, dict, runner=None, http=_Http({"/releases": _Resp(200, js=rels)}))
     d = um.downloads()
-    assert d["total"] == 2 + 6
-    assert d["releases"][0] == {
-        "version": "0.3.0",
-        "date": "2026-12-01",
-        "draft": False,
-        "files": [
-            {"name": "SOLO-Setup-0.3.0.zip", "count": 4},
-            {"name": "SOLO-mac.zip", "count": 2},
-        ],
-        "count": 6,
-    }
-    nokey = UpdateManager(tmp_path, lambda: {}, runner=None, http=_Http({}))
-    with pytest.raises(RuntimeError):
-        nokey.downloads()
+    first = d["releases"][0]
+    assert (first["version"], first["date"], first["draft"]) == ("0.7.0", "2026-12-01", False)
+    # Scripts and checksum lists are fetched along with a file that is already counted.
+    assert first["installs"] == 5 + 4 + 3 + 2 + 1 and first["updates"] == 40
+    assert d["releases"][1]["installs"] == 0 and d["releases"][1]["updates"] == 0
+    assert d["installs"] == 2 + 15 and d["updates"] == 40
+    assert {"name": "SOLO-0.7.0-update.zip", "count": 40} in first["files"]
+
+
+def test_an_old_github_key_is_forgotten_and_cannot_be_saved_again(tmp_path: Path) -> None:
+    from solo.app.settings import forget_old_keys
+
+    home = tmp_path / "home"
+    home.mkdir()
+    old = {"github_token": "ghp_secret", "update_branch": "x", "gentle": True, "theme": "dark"}
+    (home / "settings.json").write_text(json.dumps(old), encoding="utf-8")
+    assert "github_token" not in load_settings(home)
+    c = TestClient(create_app(tmp_path, web_dir=tmp_path / "w", home=home, run_jobs=False))
+    on_disk = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+    assert "ghp_secret" not in json.dumps(on_disk)
+    assert on_disk == {"gentle": True, "theme": "dark"}
+    assert forget_old_keys(home) is False
+    answer = c.get("/api/settings").json()
+    assert "github_token" not in answer and "has_github_token" not in answer
+    assert answer["gentle"] is True and answer["theme"] == "dark"
+    c.post("/api/settings", json={"github_token": "ghp_again", "gentle": False})
+    assert "ghp_again" not in (home / "settings.json").read_text(encoding="utf-8")
+    assert load_settings(home)["gentle"] is False
 
 
 def test_paused_jobs_continue_on_next_start(tmp_path: Path) -> None:

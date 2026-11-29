@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type UpdateStatus } from "../api";
+import { api, UPDATE_CHANGED, type UpdateStatus } from "../api";
 
 const AUTO_WAIT_S = 60;
+// SOLO looks for an update a few seconds after it opens; look again once that is done,
+// instead of leaving the bar empty until the next once-a-minute look.
+const FIRST_LOOKS_MS = [8000, 20000];
 
 /** A thin bar under the header: an update is ready, installing, or just installed. */
 export default function UpdateBar() {
@@ -16,8 +19,15 @@ export default function UpdateBar() {
     load();
     const busy = u && ["preparing", "pausing", "installing", "checking"].includes(u.status);
     const t = setInterval(load, busy ? 3000 : 60000);
-    return () => { live = false; clearInterval(t); };
+    // A check started from Settings says so, and the bar shows its result at once.
+    window.addEventListener(UPDATE_CHANGED, load);
+    return () => { live = false; clearInterval(t); window.removeEventListener(UPDATE_CHANGED, load); };
   }, [u?.status]);
+
+  useEffect(() => {
+    const timers = FIRST_LOOKS_MS.map((ms) => setTimeout(() => api.update().then(setU).catch(() => {}), ms));
+    return () => timers.forEach(clearTimeout);
+  }, []);
 
   const deferred = !!u?.deferred_until && u.deferred_until * 1000 > Date.now();
   const ready = u?.status === "available" && u.can_install && !deferred;

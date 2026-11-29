@@ -18,7 +18,9 @@ Notes for whoever publishes a SOLO release.
 - Mac drag-to-Applications app (`install/mac/build_app.sh`, makes a .dmg on a Mac) and
   Linux AppImage (`install/linux/build_appimage.sh`). Both set SOLO up the first time
   they open, with no Terminal.
-- Self-updating app. With no GitHub key it updates from the latest public release.
+- Self-updating app. It updates from the latest public release: it fetches the
+  release's `SOLO-<v>-update.zip`, checks it against `SHA256SUMS.txt`, and falls back
+  to GitHub's copy of the code if that file is missing or damaged.
 - `.github/workflows/release.yml` builds the downloads and publishes the release when
   a version tag is pushed.
 
@@ -39,10 +41,11 @@ Notes for whoever publishes a SOLO release.
 3. The release workflow checks the tag, version and changelog agree, builds
    `SOLO-Setup-<v>-windows.zip`, `SOLO-<v>-mac.dmg`, `SOLO-<v>-x86_64.AppImage`,
    `SOLO-<v>-mac-linux.zip`, the one-line installs (`get-solo.ps1` with
-   `SOLO-<v>-windows-files.zip`, `get-solo.sh` with `SOLO-<v>-mac-linux.tar.gz`) and
-   `SHA256SUMS.txt`, and saves them as a draft release. It then installs and opens
-   them on a Windows, a Mac and a Linux machine, and publishes the release if all
-   of that worked. If a test fails, the draft stays hidden: fix the problem and
-   release the next version number. The hidden draft can be deleted.
-4. Everyone's SOLO, including copies with no GitHub key, then updates from releases.
-   The owner's Downloads page counts each download.
+   `SOLO-<v>-windows-files.zip`, `get-solo.sh` with `SOLO-<v>-mac-linux.tar.gz`),
+   `SOLO-<v>-update.zip` and `SHA256SUMS.txt`. It then installs and opens them on a
+   Windows, a Mac and a Linux machine, straight from the build, and makes the release
+   from the same files if all of that worked. If a test fails, no release is made:
+   fix the problem and release the next version number.
+4. Everyone's SOLO then updates from the release. The app's Downloads page shows
+   GitHub's counts: installs (the install files) and updates (the update file). The
+   test machines do not add to them.

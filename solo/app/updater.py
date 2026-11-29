@@ -1,11 +1,12 @@
 """SOLO keeps itself up to date.
 
-Where updates come from:
-* with a GitHub key in Settings (while the code is private): the newest code on the
-  update branch of the private repository;
-* without a key (once the code is public): the latest public GitHub release.
+Updates come from the latest public GitHub release. SOLO fetches the release's own
+update file and checks it against the release's checksum list; if that file can't be
+had, it takes GitHub's copy of the code for the same release instead. GitHub counts
+how often the update file is fetched, which is the only tally of updates there is:
+SOLO itself sends nothing about anyone.
 
-How an update is installed (only in a copy set up by the Windows installer):
+How an update is installed (only in a copy set up by an installer):
 1. the new version is downloaded and unpacked next to the current one (app.new);
 2. running checks and reports are allowed to finish; searches and downloads are
    paused the gentle way (like Ctrl+C), so they save their progress;
@@ -16,6 +17,7 @@ How an update is installed (only in a copy set up by the Windows installer):
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -35,7 +37,6 @@ from solo import __version__
 
 __all__ = [
     "DOWNLOADS_BEFORE_RELEASES",
-    "UPDATE_BRANCH",
     "UPDATE_REPO",
     "UpdateManager",
     "install_dir",
@@ -44,7 +45,18 @@ __all__ = [
 ]
 
 UPDATE_REPO = "Max20141027/SOLO"
-UPDATE_BRANCH = "main"
+# The files of a release, by the end of their names. Each fetch of an install file is
+# one install; each fetch of the update file is one copy of SOLO updating itself.
+INSTALL_FILES = (
+    "-windows-files.zip",  # the Windows one-line install
+    "-mac-linux.tar.gz",  # the macOS and Linux one-line install
+    "-windows.zip",  # the Windows Setup program
+    "-mac.dmg",
+    ".AppImage",
+    "-mac-linux.zip",
+)
+UPDATE_FILE = "-update.zip"
+SUMS_FILE = "SHA256SUMS.txt"
 CHECK_EVERY_S = 6 * 3600
 LIGHT_WAIT_S = 10 * 60  # longest an update waits for running checks and reports
 API = "https://api.github.com"
@@ -139,62 +151,31 @@ class UpdateManager:
         s.headers["User-Agent"] = f"SOLO/{__version__}"
         return s
 
-    def source(self) -> dict[str, Any]:
-        s = self.settings()
-        token = (s.get("github_token") or "").strip()
-        return {
-            "repo": s.get("update_repo") or UPDATE_REPO,
-            "branch": s.get("update_branch") or UPDATE_BRANCH,
-            "token": token or None,
-            "kind": "private" if token else "public",
-        }
-
-    def _get(self, url: str, src: dict[str, Any], *, raw: bool = False) -> Any:
-        headers = {"Accept": "application/vnd.github.raw" if raw else "application/vnd.github+json"}
-        if src["token"]:
-            headers["Authorization"] = f"Bearer {src['token']}"
-        r = self._session().get(url, headers=headers, timeout=60)
+    def _get(self, url: str) -> Any:
+        """One request to GitHub, as any visitor: SOLO has no key and needs none."""
+        r = self._session().get(url, headers={"Accept": "application/vnd.github+json"}, timeout=60)
         if r.status_code in (401, 403, 429):
-            if not src["token"]:
-                # Without a key GitHub answers only a few dozen checks an hour per address.
-                raise RuntimeError(
-                    "GitHub isn't answering update checks from this internet address right "
-                    "now. SOLO will try again later."
-                )
+            # GitHub answers only a few dozen such requests an hour per internet address.
             raise RuntimeError(
-                "GitHub refused the key. Check that it is right and can read the repository."
+                "GitHub isn't answering update checks from this internet address right "
+                "now. SOLO will try again later."
             )
         if r.status_code == 404:
-            raise RuntimeError(
-                "There is no public release of SOLO to update from yet. (While SOLO's code is "
-                "private, updates need a GitHub key in Settings.)"
-                if not src["token"]
-                else "GitHub can't find the repository or branch with this key."
-            )
+            raise RuntimeError("GitHub has no release of SOLO to update from right now.")
         r.raise_for_status()
         return r
 
     def check(self) -> dict[str, Any]:
-        src = self.source()
         with self._lock:
             self.state.update(status="checking", error=None)
         try:
-            if src["kind"] == "private":
-                base = f"{API}/repos/{src['repo']}/contents"
-                q = f"?ref={src['branch']}"
-                pyproject = self._get(f"{base}/pyproject.toml{q}", src, raw=True).text
-                m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.M)
-                version = m.group(1) if m else "0"
-                try:
-                    log = self._get(f"{base}/CHANGELOG.md{q}", src, raw=True).text
-                except RuntimeError:
-                    log = ""
-                url = f"{API}/repos/{src['repo']}/zipball/{src['branch']}"
-            else:
-                rel = self._get(f"{API}/repos/{src['repo']}/releases/latest", src).json()
-                version = str(rel.get("tag_name", "0")).lstrip("v")
-                log = f"## {version}\n" + str(rel.get("body") or "")
-                url = rel.get("zipball_url")
+            rel = self._get(f"{API}/repos/{UPDATE_REPO}/releases/latest").json()
+            version = str(rel.get("tag_name", "0")).lstrip("v")
+            log = f"## {version}\n" + str(rel.get("body") or "")
+            files = {
+                str(a.get("name", "")): a.get("browser_download_url")
+                for a in rel.get("assets") or []
+            }
             changes = [c for c in parse_changelog(log) if newer(c["version"], __version__)]
             available = newer(version, __version__)
             with self._lock:
@@ -202,7 +183,10 @@ class UpdateManager:
                     status="available" if available else "current",
                     version=version,
                     changes=changes,
-                    url=url,
+                    url=rel.get("zipball_url"),
+                    update_file=f"SOLO-{version}{UPDATE_FILE}",
+                    update_url=files.get(f"SOLO-{version}{UPDATE_FILE}"),
+                    sums_url=files.get(SUMS_FILE),
                     checked=_now(),
                 )
         except Exception as exc:
@@ -211,19 +195,16 @@ class UpdateManager:
         return self.status()
 
     def downloads(self) -> dict[str, Any]:
-        """How many times the SOLO installer has been downloaded (owner only).
+        """How often each release of SOLO was installed and updated to.
 
-        GitHub counts each download of a file attached to a release; SOLO itself
-        sends nothing. Needs the GitHub key, so only the owner sees it.
+        GitHub counts each fetch of a file attached to a release and shows the counts to
+        anyone; SOLO itself sends nothing about the people who use it.
         """
-        src = self.source()
-        if not src["token"]:
-            raise RuntimeError("Only the owner's copy of SOLO, with the GitHub key, can see this.")
-        rels = self._get(f"{API}/repos/{src['repo']}/releases?per_page=100", src).json()
-        releases = []
+        rels = self._get(f"{API}/repos/{UPDATE_REPO}/releases?per_page=100").json()
+        releases: list[dict[str, Any]] = []
         for rel in rels:
-            files = [
-                {"name": a.get("name", ""), "count": int(a.get("download_count", 0))}
+            files: list[dict[str, Any]] = [
+                {"name": str(a.get("name", "")), "count": int(a.get("download_count", 0))}
                 for a in rel.get("assets", [])
             ]
             releases.append(
@@ -232,12 +213,14 @@ class UpdateManager:
                     "date": str(rel.get("published_at") or "")[:10],
                     "draft": bool(rel.get("draft")),
                     "files": files,
-                    "count": sum(f["count"] for f in files),
+                    "installs": sum(f["count"] for f in files if f["name"].endswith(INSTALL_FILES)),
+                    "updates": sum(f["count"] for f in files if f["name"].endswith(UPDATE_FILE)),
                 }
             )
         before = sum(int(b["count"]) for b in DOWNLOADS_BEFORE_RELEASES)
         return {
-            "total": before + sum(r["count"] for r in releases),
+            "installs": before + sum(r["installs"] for r in releases),
+            "updates": sum(r["updates"] for r in releases),
             "before_releases": DOWNLOADS_BEFORE_RELEASES,
             "releases": releases,
             "checked": _now(),
@@ -249,11 +232,10 @@ class UpdateManager:
         return self.home / "update_result.json"
 
     def status(self) -> dict[str, Any]:
+        hidden = ("url", "update_file", "update_url", "sums_url")
         with self._lock:
-            out = {k: v for k, v in self.state.items() if k != "url"}
-        src = self.source()
+            out = {k: v for k, v in self.state.items() if k not in hidden}
         out["current"] = __version__
-        out["source"] = src["kind"]
         out["can_install"] = install_dir() is not None
         out["auto"] = bool(self.settings().get("auto_update", False))
         try:
@@ -342,12 +324,35 @@ class UpdateManager:
             with self._lock:
                 self.state.update(status="error", error=f"Update stopped: {exc}")
 
-    def _download(self, root: Path) -> None:
+    def _checked(self, data: bytes) -> bytes:
+        """The update file, if it matches the release's checksum list."""
+        sums_url, name = self.state.get("sums_url"), str(self.state.get("update_file"))
+        if not sums_url:
+            return data
+        for line in self._get(sums_url).text.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].lstrip("*") == name:
+                if parts[0].lower() != hashlib.sha256(data).hexdigest():
+                    raise RuntimeError("the update file does not match its checksum")
+                return data
+        return data
+
+    def _fetch(self) -> bytes:
+        """The new version as a zip file."""
+        update_url = self.state.get("update_url")
+        if update_url:
+            try:
+                return self._checked(self._get(update_url).content)
+            except Exception as exc:
+                # Never leave a copy stuck on an old version over this one file.
+                print(f"update file not usable ({exc}); taking the code zip", file=sys.stderr)
         url = self.state.get("url")
         if not url:
             raise RuntimeError("no download address")
-        src = self.source()
-        data = self._get(url, src).content
+        return self._get(url).content
+
+    def _download(self, root: Path) -> None:
+        data = self._fetch()
         new = root / "app.new"
         shutil.rmtree(new, ignore_errors=True)
         with zipfile.ZipFile(io.BytesIO(data)) as z:

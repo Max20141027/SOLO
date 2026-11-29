@@ -109,6 +109,9 @@ export default function Runs() {
               <span className="kbd">j</span> and <span className="kbd">k</span>, and rate the ones you look at from <span className="kbd">1</span> to{" "}
               <span className="kbd">5</span>. Press <span className="kbd">?</span> for every shortcut.
             </p>
+            <p className="mt-2 max-w-[80ch] text-sm text-muted">
+              If SOLO helps you find or check a candidate, please cite it: <Link className="link" to="/cite">how to cite SOLO</Link>.
+            </p>
           </section>
 
           <section data-tour="not-looked">

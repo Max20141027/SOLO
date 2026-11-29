@@ -2,6 +2,13 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.6.2 (2026-11-28)
+- Fixed: after "Check now" found an update, SOLO said to look at the bar at the top, but the bar only appeared up to a minute later. It now appears at once, and a few seconds after SOLO opens. "Check now" also brings the bar back if you had pressed "Later".
+- The GitHub key box in Settings is gone. SOLO's code is public, so no key is needed, and updates always come from the public releases. A key that was saved earlier is removed from this computer.
+- "How to cite" is now a button at the top of every page, and the Runs page points to it.
+- The Downloads page is open to everyone. It shows GitHub's own public counts per version: how often SOLO was installed, and how often a copy updated to that version. SOLO still sends nothing about anyone: from this version on it fetches its update as one named file, checked against the release's checksum, and GitHub counts those fetches.
+- The test machines that try every release no longer add to the download counts.
+
 ## 0.6.1 (2026-11-28)
 - New: a "How to cite" page. SOLO now has a permanent reference number (a DOI at Zenodo), and the page gives the full reference for the version you are using, with a copy button and a BibTeX entry. The link is at the bottom of every page and in Settings.
 - Run records and saved dip summaries now carry the same "How to cite" line.

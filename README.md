@@ -243,7 +243,7 @@ If SOLO helped you find or check a candidate, please cite it:
 
 Add the version you used, for example "(Version 0.6.1)" after the title. The
 number is a DOI and always leads to the newest version. In the app, the
-**How to cite** link at the bottom of every page gives the full line for your
+**How to cite** button at the top of every page gives the full line for your
 version and a BibTeX entry. On GitHub, the "Cite this repository" button reads
 [CITATION.cff](CITATION.cff).
 

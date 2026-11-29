@@ -105,7 +105,6 @@ export type Settings = {
   max_parallel: number | null;
   data_root: string;
   app_home: string;
-  has_github_token: boolean;
   auto_update: boolean;
   tutorial_done: boolean;
   intro_seen: boolean;
@@ -115,11 +114,15 @@ export type Settings = {
 export type ChangeEntry = { version: string; date: string; items: string[] };
 
 export type Downloads = {
-  total: number;
+  installs: number;
+  updates: number;
   before_releases: { what: string; count: number }[];
-  releases: { version: string; date: string; draft: boolean; files: { name: string; count: number }[]; count: number }[];
+  releases: { version: string; date: string; draft: boolean; files: { name: string; count: number }[]; installs: number; updates: number }[];
   checked: string;
 };
+
+/** Sent when a check has just found (or ruled out) an update, so the bar at the top looks at once. */
+export const UPDATE_CHANGED = "solo-update-changed";
 
 export type Cite = { text: string; bibtex: string; doi: string; url: string; version: string };
 
@@ -157,7 +160,6 @@ export type UpdateStatus = {
   step?: string;
   error?: string | null;
   checked?: string | null;
-  source: "private" | "public";
   can_install: boolean;
   auto: boolean;
   deferred_until?: number;
@@ -267,7 +269,6 @@ export const api = {
     data_dir?: string;
     create_folder?: boolean;
     max_parallel?: number | null;
-    github_token?: string;
     auto_update?: boolean;
     tutorial_done?: boolean;
     intro_seen?: boolean;

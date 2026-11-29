@@ -48,13 +48,11 @@ export function Shell() {
   const [help, setHelp] = useState(false);
   const [tour, setTour] = useState(false);
   const [intro, setIntro] = useState(false);
-  const [owner, setOwner] = useState(false);
   useEffect(() => {
     if (PREVIEW || tutorialSeen()) return;
     api.settings().then((s) => {
       // A brand-new user first sees what SOLO touches, then the tour.
       if (!s.tutorial_done) { if (s.intro_seen) setTour(true); else setIntro(true); }
-      setOwner(s.has_github_token);
     }).catch(() => {});
   }, []);
   const where = useLocation();
@@ -81,6 +79,7 @@ export function Shell() {
           <div className="ml-auto flex shrink-0 items-center gap-3 pl-2">
             {health.data?.demo && <span className="hidden text-xs text-warn md:inline">Example data</span>}
             {health.error && <span className="text-xs text-bad">SOLO server not reachable</span>}
+            <Link className="btn text-sm" to="/cite" title="The reference to give when SOLO helped your work">How to cite</Link>
             <Link data-tour="report" className="btn text-sm" to="/report" title="Something wrong? Tell us.">Report a problem</Link>
             <button className="btn text-sm" onClick={() => setTour(true)} title="A guided tour of SOLO">Tour</button>
             <button className="btn hidden px-2 sm:inline-flex" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
@@ -104,8 +103,8 @@ export function Shell() {
         <Link className="hover:text-accent" to="/changelog">SOLO {health.data?.version ?? ""}</Link> · runs only on this computer and sends none of your results anywhere · please credit SOLO (Maxwell Gergely) for any candidate found with it ·{" "}
         <Link className="hover:text-accent" to="/cite">How to cite</Link> ·{" "}
         <button className="hover:text-accent" onClick={() => setTour(true)}>Tour</button> ·{" "}
-        <Link className="hover:text-accent" to="/report">Report a problem</Link>
-        {owner && <> · <Link className="hover:text-accent" to="/downloads">Downloads</Link></>}
+        <Link className="hover:text-accent" to="/report">Report a problem</Link> ·{" "}
+        <Link className="hover:text-accent" to="/downloads">Downloads</Link>
       </footer>
       <Intro open={intro} onDone={() => { setIntro(false); api.saveSettings({ intro_seen: true }).catch(() => {}); setTour(true); }} />
       <Tutorial open={tour} onClose={() => setTour(false)} />

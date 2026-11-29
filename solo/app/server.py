@@ -23,7 +23,7 @@ from solo.app.assistant import ProgressClock, dip_brief, facts_text, job_status,
 from solo.app.device import device_report
 from solo.app.jobs import JobRunner
 from solo.app.phase4 import injection_detail, list_injections, ml_for_run, ml_row, models_status
-from solo.app.settings import app_home, load_settings, save_settings
+from solo.app.settings import app_home, forget_old_keys, load_settings, save_settings
 from solo.app.store import MAX_POINTS, RunStore, clean
 from solo.app.updater import UPDATE_REPO, UpdateManager, local_changelog
 from solo.citation import DOI, DOI_URL, bibtex, citation
@@ -175,7 +175,6 @@ def _warm_up(ctx: _Context) -> None:
 class SettingsIn(BaseModel):
     data_dir: str | None = Field(default=None, max_length=1000)
     max_parallel: int | None = Field(default=None, ge=1, le=16)
-    github_token: str | None = Field(default=None, max_length=400)
     auto_update: bool | None = None
     tutorial_done: bool | None = None
     intro_seen: bool | None = None
@@ -228,6 +227,9 @@ def create_app(
 ) -> FastAPI:
     ctx = _Context(Path(data_root), research_log)
     app_dir = Path(home) if home is not None else app_home()
+    # A GitHub key saved before SOLO's code was public has no use any more.
+    with contextlib.suppress(OSError):
+        forget_old_keys(app_dir)
     disk_floor = 50.0
     with contextlib.suppress(Exception):
         disk_floor = float(load_config(None).data.disk_floor_gb)
@@ -315,10 +317,8 @@ def create_app(
     @app.get("/api/settings")
     def settings_get() -> dict[str, Any]:
         s = load_settings(app_dir)
-        has_key = bool(s.pop("github_token", None))  # never sent back to the page
         return {
             **s,
-            "has_github_token": has_key,
             "data_root": str(ctx.real.data_root),
             "app_home": str(app_dir),
         }
@@ -343,8 +343,6 @@ def create_app(
             ctx.set_root(p)
         if "max_parallel" in body.model_fields_set:
             values["max_parallel"] = body.max_parallel
-        if body.github_token is not None:
-            values["github_token"] = body.github_token.strip() or None
         if body.auto_update is not None:
             values["auto_update"] = body.auto_update
         for key in ("tutorial_done", "intro_seen", "gentle"):
@@ -425,8 +423,8 @@ def create_app(
             raise HTTPException(status_code=409, detail="the example has no download counts")
         try:
             return updates.downloads()
-        except RuntimeError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except RuntimeError as exc:  # already a plain sentence
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"couldn't reach GitHub: {exc}") from exc
 
@@ -436,6 +434,8 @@ def create_app(
 
     @app.post("/api/update/check")
     def update_check() -> dict[str, Any]:
+        # Someone pressed "Check now": an earlier "Later" no longer hides the answer.
+        updates.defer(0)
         return updates.check()
 
     @app.post("/api/update/apply")
