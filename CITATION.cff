@@ -6,8 +6,8 @@ type: software
 authors:
   - given-names: Maxwell
     family-names: Gergely
-version: 0.6.2
-date-released: 2026-11-28
+version: 0.6.3
+date-released: 2026-11-30
 doi: 10.5281/zenodo.24638536
 repository-code: "https://github.com/Max20141027/SOLO"
 url: "https://github.com/Max20141027/SOLO"

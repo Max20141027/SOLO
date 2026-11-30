@@ -2,6 +2,10 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.6.3 (2026-11-30)
+- Fixed on Windows: while SOLO was open, the taskbar showed a small picture of coloured squares in place of SOLO's icon. SOLO's window never said which icon it has, so Windows drew a stand-in. The window and its taskbar button now show SOLO's icon.
+- On Windows, SOLO now tells the taskbar that its window and its shortcuts are one program. If you pinned SOLO to the taskbar, the open window should now sit on that pinned icon and no longer appear as a second one. If you still see two, unpin SOLO once and pin it again.
+
 ## 0.6.2 (2026-11-28)
 - Fixed: after "Check now" found an update, SOLO said to look at the bar at the top, but the bar only appeared up to a minute later. It now appears at once, and a few seconds after SOLO opens. "Check now" also brings the bar back if you had pressed "Later".
 - The GitHub key box in Settings is gone. SOLO's code is public, so no key is needed, and updates always come from the public releases. A key that was saved earlier is removed from this computer.

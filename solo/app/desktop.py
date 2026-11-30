@@ -98,6 +98,16 @@ def _app_browser() -> str | None:
     return None
 
 
+def _window_icon() -> str | None:
+    """SOLO's icon for the window and the taskbar button (Windows).
+
+    Without it the window shows whatever icon is inside Python's program file, and
+    SOLO's own Python has none, so Windows draws a stand-in picture.
+    """
+    icon = Path(__file__).with_name("solo.ico")
+    return str(icon) if os.name == "nt" and icon.is_file() else None
+
+
 _QUIT = threading.Event()
 _WINDOW_PROC: list[subprocess.Popen[bytes]] = []
 
@@ -133,7 +143,7 @@ def _show(url: str, home: Path, on_close: Callable[[], None]) -> None:
         )
         if window is not None:
             window.events.closed += on_close
-        webview.start(private_mode=False, storage_path=str(home / "webview"))
+        webview.start(private_mode=False, storage_path=str(home / "webview"), icon=_window_icon())
         return
     except Exception as exc:
         print(f"own window not available ({exc}); trying an app window", file=sys.stderr)
@@ -169,6 +179,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--demo", action="store_true", help="show made-up example stars")
     ap.add_argument("--data-dir", default=None)
     args = ap.parse_args(argv)
+
+    # Windows: one taskbar button for SOLO, joined with a pinned SOLO shortcut.
+    from solo.app.taskbar import claim
+    from solo.app.updater import install_dir
+
+    with contextlib.suppress(Exception):
+        claim(args.demo, install_dir())
 
     # A second click on the icon opens another window on the SOLO already running.
     if not args.demo and _solo_at(PORT):
