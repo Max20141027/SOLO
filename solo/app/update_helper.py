@@ -2,27 +2,223 @@
 
 Standard library only: it must not import SOLO, because it replaces SOLO.
 Steps: wait for the app to close, swap app.new in for app (keeping app.old),
-install the parts with uv, roll back to app.old if that fails, write the result,
+install the parts, roll back to app.old if that fails, write the result,
 and reopen SOLO.
+
+Most updates change only SOLO's own code. On Windows those are put in place by
+this script alone: nothing is built or fetched and no starter program has to
+run. Windows with Smart App Control sometimes refuses SOLO's starter programs
+for hours, and an update that needs them (through uv) fails for as long.
+An update that changes SOLO's other parts still goes through uv.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
+import csv
+import hashlib
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
+
+DIRECT_INSTALL = os.name == "nt"
+STAGE_NAME = ".solo-update"
 
 
 def _log(home: Path, text: str) -> None:
     with (home / "update.log").open("a", encoding="utf-8") as f:
         f.write(f"{datetime.now(UTC).isoformat(timespec='seconds')} {text}\n")
+
+
+def _toml(path: Path) -> dict:
+    with path.open("rb") as f:
+        return tomllib.load(f)
+
+
+def _site_packages(root: Path) -> Path | None:
+    env = root / "env"
+    found = [env / "Lib" / "site-packages", *sorted((env / "lib").glob("python3*/site-packages"))]
+    found = [p for p in found if p.is_dir()]
+    return found[0] if len(found) == 1 else None
+
+
+def _same_parts(old: Path, new: Path) -> bool:
+    """Do both versions need the same installed parts, apart from SOLO's own code?"""
+    a, b = _toml(old / "pyproject.toml"), _toml(new / "pyproject.toml")
+    name = a.get("project", {}).get("name")
+    if not name or b.get("project", {}).get("name") != name:
+        return False
+
+    def build(doc: dict) -> tuple:
+        project = {k: v for k, v in doc.get("project", {}).items() if k != "version"}
+        tool = doc.get("tool", {})
+        return project, doc.get("build-system"), tool.get("hatch"), tool.get("uv")
+
+    def lock(doc: dict) -> dict:
+        packages = []
+        for package in doc.get("package", []):
+            package = dict(package)
+            if package.get("name") == name:
+                package.pop("version", None)
+            packages.append(package)
+        return {**doc, "package": packages}
+
+    if build(a) != build(b):
+        return False
+    licence = [p.read_bytes() if p.is_file() else None for p in (old / "LICENSE", new / "LICENSE")]
+    if licence[0] != licence[1]:
+        return False
+    return lock(_toml(old / "uv.lock")) == lock(_toml(new / "uv.lock"))
+
+
+def _package_files(app: Path) -> dict[str, Path] | None:
+    """Installed path -> file in app, or None when the build is more than a plain copy."""
+    doc = _toml(app / "pyproject.toml")
+    hatch = doc.get("tool", {}).get("hatch", {})
+    build = hatch.get("build", {})
+    targets = build.get("targets", {})
+    wheel = targets.get("wheel", {})
+    plain = (
+        doc.get("build-system", {}).get("build-backend") == "hatchling.build"
+        and set(hatch) <= {"build"}
+        and set(build) <= {"targets"}
+        and set(targets) <= {"wheel"}
+        and set(wheel) <= {"packages", "force-include"}
+        and bool(wheel.get("packages"))
+    )
+    if not plain:
+        return None
+    files: dict[str, Path] = {}
+    for package in wheel["packages"]:
+        src = app / package
+        if "/" in package or "\\" in package or not src.is_dir():
+            return None
+        for path in sorted(src.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            if path.suffix in (".pyc", ".pyd", ".pyo"):
+                continue
+            files[path.relative_to(app).as_posix()] = path
+    for source, target in wheel.get("force-include", {}).items():
+        path = app / source
+        if not path.is_file():
+            return None
+        files[Path(target).as_posix()] = path
+    return files
+
+
+def _record_row(rel: str, data: bytes) -> list[str]:
+    digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+    return [rel, f"sha256={digest}", str(len(data))]
+
+
+def _write_info(info: Path, version: str, fresh: Path, files: dict[str, Path]) -> None:
+    """Bring a copy of the installed package record up to the new version."""
+    meta = info / "METADATA"
+    lines = meta.read_text(encoding="utf-8").split("\n")
+    for i, line in enumerate(lines):
+        if not line.strip():
+            break
+        if line.startswith("Version:"):
+            lines[i] = f"Version: {version}"
+            break
+    meta.write_bytes("\n".join(lines).encode("utf-8"))
+    record = info / "RECORD"
+    tops = {rel.split("/")[0] for rel in files}
+    kept: list[list[str]] = []
+    if record.is_file():
+        for row in csv.reader(io.StringIO(record.read_text(encoding="utf-8"))):
+            # Files outside the package itself, such as the starters, stay as they are.
+            if row and row[0].split("/")[0] not in tops and ".dist-info/" not in row[0]:
+                kept.append(row)
+    rows = [*kept, *(_record_row(rel, (fresh / rel).read_bytes()) for rel in sorted(files))]
+    for path in sorted(p for p in info.rglob("*") if p.is_file() and p != record):
+        rel = f"{info.name}/{path.relative_to(info).as_posix()}"
+        rows.append(_record_row(rel, path.read_bytes()))
+    rows.append([f"{info.name}/RECORD", "", ""])
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows(rows)
+    record.write_bytes(out.getvalue().encode("utf-8"))
+
+
+def _install_directly(root: Path, home: Path) -> bool:
+    """Put the new SOLO in place with Python alone. False when uv has to do it."""
+    app, old = root / "app", root / "app.old"
+    site = _site_packages(root)
+    if site is None or not _same_parts(old, app):
+        return False
+    files = _package_files(app)
+    project = _toml(app / "pyproject.toml")["project"]
+    version = str(project["version"])
+    was = str(_toml(old / "pyproject.toml")["project"]["version"])
+    prefix = re.sub(r"[-_.]+", "_", str(project["name"])).lower()
+    infos = [p for p in site.glob(f"{prefix}-*.dist-info") if p.is_dir()]
+    if files is None or len(infos) != 1 or infos[0].name != f"{prefix}-{was}.dist-info":
+        return False
+    try:
+        url = json.loads((infos[0] / "direct_url.json").read_text(encoding="utf-8"))
+        if url.get("dir_info", {}).get("editable"):
+            return False
+    except (OSError, ValueError):
+        pass
+    stage = root / "env" / STAGE_NAME
+    shutil.rmtree(stage, ignore_errors=True)
+    fresh, aside = stage / "new", stage / "old"
+    for rel, src in files.items():
+        dst = fresh / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+    info = fresh / f"{prefix}-{version}.dist-info"
+    shutil.copytree(infos[0], info)
+    _write_info(info, version, fresh, files)
+    tops = sorted({rel.split("/")[0] for rel in files})
+    aside.mkdir(parents=True, exist_ok=True)
+    out: list[str] = []
+    placed: list[str] = []
+    try:
+        for name in [*tops, infos[0].name]:
+            if (site / name).exists():
+                _move(site / name, aside / name, tries=30)
+                out.append(name)
+        for name in [*tops, info.name]:
+            _move(fresh / name, site / name, tries=30)
+            placed.append(name)
+    except OSError as exc:
+        _log(home, f"could not put the new SOLO in place ({exc!r}); putting the old one back")
+        for name in placed:
+            shutil.rmtree(site / name, ignore_errors=True)
+        _put_back(root)
+        return False
+    shutil.rmtree(stage, ignore_errors=True)
+    _log(home, f"SOLO {version} put in place directly; its other parts did not change")
+    return True
+
+
+def _put_back(root: Path) -> None:
+    """Move what a direct install set aside back into place, if anything still is."""
+    site, stage = _site_packages(root), root / "env" / STAGE_NAME
+    aside = stage / "old"
+    if site is None or not aside.is_dir():
+        return
+    back = True
+    for path in sorted(aside.iterdir()):
+        shutil.rmtree(site / path.name, ignore_errors=True)
+        try:
+            _move(path, site / path.name, tries=60)
+        except OSError:
+            back = False
+    if back:
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 def _sync(root: Path, home: Path) -> int:
@@ -246,7 +442,14 @@ def main(argv: list[str] | None = None) -> int:
             shutil.rmtree(old, ignore_errors=True)
         _move(app, old)
         _move(new, app)
-        code = _sync(root, home)
+        shutil.rmtree(root / "env" / STAGE_NAME, ignore_errors=True)  # nothing of an earlier try
+        direct = False
+        if DIRECT_INSTALL:
+            try:
+                direct = _install_directly(root, home)
+            except Exception as exc:  # anything unexpected: uv does it the usual way
+                _log(home, f"direct install not possible ({exc!r}); using uv")
+        code = 0 if direct else _sync(root, home)
         for _ in range(2):  # a virus scanner can hold new files for a moment
             if code == 0:
                 break
@@ -257,12 +460,14 @@ def main(argv: list[str] | None = None) -> int:
             _log(home, f"install failed (code {code}); going back to {a.from_version}")
             shutil.rmtree(app, ignore_errors=True)
             _move(old, app)
-            _sync(root, home)
+            if _sync(root, home) != 0:
+                _put_back(root)  # only if a direct install stopped halfway
             result["message"] = (
                 "The update could not be installed, so SOLO went back to the version you had. "
                 "Nothing was lost; it will try again later."
             )
         else:
+            shutil.rmtree(root / "env" / STAGE_NAME, ignore_errors=True)
             result["ok"] = True
             result["message"] = f"Updated from {a.from_version} to {a.to_version}."
     except Exception as exc:  # leave a working copy whatever happened

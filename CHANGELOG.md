@@ -2,6 +2,10 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.6.4 (2026-12-11)
+- Fixed on Windows: on a computer with Smart App Control switched on, an update could fail for hours, because Windows refused one of SOLO's starter programs ("An Application Control policy has blocked this file"). Most updates change only SOLO's own code. Those are now put in place without the starter programs, so that refusal no longer stops them. An update that also changes the other parts SOLO is built from still needs them, and may have to wait until Windows allows them again.
+- Fixed: with "Install updates by themselves" switched on, an update that failed was tried again about every two minutes, and every try closed SOLO and opened it again. After a failed update SOLO now waits six hours before it tries again. "Check now" in Settings tries at once.
+
 ## 0.6.3 (2026-11-30)
 - Fixed on Windows: while SOLO was open, the taskbar showed a small picture of coloured squares in place of SOLO's icon. SOLO's window never said which icon it has, so Windows drew a stand-in. The window and its taskbar button now show SOLO's icon.
 - On Windows, SOLO now tells the taskbar that its window and its shortcuts are one program. If you pinned SOLO to the taskbar, the open window should now sit on that pinned icon and no longer appear as a second one. If you still see two, unpin SOLO once and pin it again.

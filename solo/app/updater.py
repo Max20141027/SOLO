@@ -11,8 +11,12 @@ How an update is installed (only in a copy set up by an installer):
 2. running checks and reports are allowed to finish; searches and downloads are
    paused the gentle way (like Ctrl+C), so they save their progress;
 3. a small helper, run by SOLO's own Python outside the app, swaps the folders,
-   installs the new parts with uv, rolls back if anything fails, and reopens SOLO;
+   installs the new parts (with uv when more than SOLO's own code changed), rolls
+   back if anything fails, and reopens SOLO;
 4. SOLO continues the paused jobs and shows what changed.
+
+An install that failed is not tried again for six hours, unless someone presses
+"Check now".
 """
 
 from __future__ import annotations
@@ -58,6 +62,7 @@ INSTALL_FILES = (
 UPDATE_FILE = "-update.zip"
 SUMS_FILE = "SHA256SUMS.txt"
 CHECK_EVERY_S = 6 * 3600
+RETRY_FAILED_AFTER_S = 6 * 3600  # how long a failed install waits before it is tried again
 LIGHT_WAIT_S = 10 * 60  # longest an update waits for running checks and reports
 API = "https://api.github.com"
 HELPER_NAME = "run_update.py"
@@ -240,11 +245,32 @@ class UpdateManager:
         out["auto"] = bool(self.settings().get("auto_update", False))
         try:
             res = json.loads(self._result_path().read_text(encoding="utf-8"))
-            if not res.get("seen"):
-                out["just_updated"] = res
         except (OSError, ValueError):
-            pass
+            return out
+        if not isinstance(res, dict):
+            return out
+        if not res.get("seen"):
+            out["just_updated"] = res
+        wait = self._wait_after_failure(res, out)
+        if wait > max(time.time(), float(out.get("deferred_until") or 0)):
+            out["deferred_until"] = wait
         return out
+
+    def _wait_after_failure(self, res: dict[str, Any], status: dict[str, Any]) -> float:
+        """Until when a failed install of this same version is left alone.
+
+        Without this, a copy that updates by itself would close, fail and reopen
+        every two minutes for as long as the cause lasts. "Check now" ends the wait.
+        """
+        if res.get("ok") or not res.get("to") or res.get("to") != status.get("version"):
+            return 0.0
+        try:
+            failed = datetime.fromisoformat(str(res.get("at"))).timestamp()
+        except ValueError:
+            return 0.0
+        if failed <= float(status.get("asked") or 0):
+            return 0.0
+        return failed + RETRY_FAILED_AFTER_S
 
     def mark_seen(self) -> None:
         p = self._result_path()
@@ -258,6 +284,8 @@ class UpdateManager:
     def defer(self, hours: float = 6) -> None:
         with self._lock:
             self.state["deferred_until"] = time.time() + hours * 3600
+            if hours <= 0:  # someone asked for the update now
+                self.state["asked"] = time.time()
 
     # ----- background checking --------------------------------------------------------
 

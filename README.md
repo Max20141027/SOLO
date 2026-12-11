@@ -172,9 +172,10 @@ the folder in the `SOLO_DATA_DIR` environment variable.
   Control** switched on, Windows may refuse the Setup program outright (use the
   one line instead), and now and then it blocks one of SOLO's parts with "An
   Application Control policy has blocked this file". That block comes and goes:
-  waiting a minute and trying again has always worked in our tests. The
-  one-line install and SOLO's updater try again by themselves, and the updater
-  keeps the old version if an update cannot be installed.
+  it can pass in a minute or last for hours. The one-line install tries again
+  by itself. Most updates change only SOLO's own code and are installed without
+  the parts Windows blocks. An update that needs them keeps the old version if
+  it cannot be installed, and tries again six hours later.
 - **Free disk space.** SOLO always leaves 50 GB of the data drive free, and
   refuses any download that would go below that, even a small one. On a small
   disk, lower the amount by setting the environment variable
