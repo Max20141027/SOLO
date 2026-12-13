@@ -47,9 +47,9 @@ def set_process_app_id(value: str) -> bool:
     try:
         import ctypes
 
+        api: Any = ctypes
         return bool(
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(value))
-            == 0
+            api.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(value)) == 0
         )
     except Exception:
         return False
@@ -205,11 +205,12 @@ def link_folders() -> list[Path]:
         return []
     import ctypes
 
+    api: Any = ctypes
     out: list[Path] = []
     for csidl in (_CSIDL_PROGRAMS, _CSIDL_DESKTOP):
         buf = ctypes.create_unicode_buffer(260)
         with contextlib.suppress(Exception):
-            if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buf) == 0 and buf.value:
+            if api.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buf) == 0 and buf.value:
                 out.append(Path(buf.value))
     appdata = os.environ.get("APPDATA")
     if appdata:

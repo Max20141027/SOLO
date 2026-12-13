@@ -180,9 +180,12 @@ the folder in the `SOLO_DATA_DIR` environment variable.
   refuses any download that would go below that, even a small one. On a small
   disk, lower the amount by setting the environment variable
   `SOLO_DISK_FLOOR_GB` (for example to `10`) before starting SOLO.
-- **Planet models.** The two "planet models" that give dips a second opinion
-  are separate files that are not part of this repository yet. Without them
-  SOLO works as usual and the Planet models page stays empty.
+- **Planet models.** After the checks, two "planet models" give every dip a
+  score from 0 to 1 as a second opinion. They come with SOLO. For the first
+  of the two you can pick Base or the newer AstraScout 1.0 when you start a
+  search. The models only sort the dips a search found: they do not find more
+  planets, and the leads are still chosen by SOLO's checks, not by a model.
+  AstraScout 1.0 is new and has been tried on nine searches so far.
 - **Ask SOLO** needs a one-time 2.8 GB download and can be wrong. Everything
   else works without it.
 - **Local asteroid check.** `solo asteroids` and `solo vet --asteroids local`

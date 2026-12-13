@@ -12,7 +12,13 @@ import pandas as pd
 
 from solo.app.store import _FRAMES, RunStore, _read_frame, _stamp, clean
 
-__all__ = ["injection_detail", "list_injections", "ml_for_run", "ml_row", "models_status"]
+__all__ = [
+    "injection_detail",
+    "list_injections",
+    "ml_for_run",
+    "ml_row",
+    "models_status",
+]
 
 ML_FILE = "s4_ml.parquet"
 ML_HEALTH_FILE = "ml_health.json"
@@ -48,29 +54,71 @@ ML_COLUMNS = (
 )
 
 
+# What the app says about the model that has no description of its own: the one in ml_meta.json.
+BASE_ABOUT = (
+    "SOLO's first planet model, from October 2026. It reads 142 numbers that the first round "
+    "of checks gives for every dip."
+)
+BASE_FACTS = (
+    "Learned from four sectors and the fake planets put into them.",
+    "Gives the longer list of new dips. Many dips high on its list are ones that SOLO's own "
+    "later checks reject.",
+)
+
+
 def models_status(data_root: Path) -> dict[str, Any]:
-    folder = Path(data_root) / "models" / "phase4"
+    from solo.ml.rank import BASE_ID, BUNDLED_DIR, model_choices, models_folder
+
+    folder = models_folder(data_root)
+    bundled = folder == BUNDLED_DIR
     try:
         meta = json.loads((folder / "ml_meta.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"installed": False, "folder": str(folder)}
+        return {"installed": False, "folder": str(folder), "bundled": bundled, "choices": []}
+    choices = []
+    for c in model_choices(folder):
+        base = c["id"] == BASE_ID
+        choices.append(
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "about": c["about"] or (BASE_ABOUT if base else ""),
+                "facts": c["facts"] or (list(BASE_FACTS) if base else []),
+                "n_inputs": len(c["model1"].get("features") or []),
+                "ready": (folder / str(c["model1"].get("file") or "?")).is_file(),
+            }
+        )
     return {
         "installed": True,
         "folder": str(folder),
+        "bundled": bundled,
         "veto_mode": meta.get("veto_mode"),
+        "choices": choices,
     }
+
+
+def _scored_with(health: dict[str, Any]) -> dict[str, str]:
+    from solo.ml.rank import BASE_ID, BASE_NAME
+
+    block = (health.get("models") or {}).get("model1")
+    block = block if isinstance(block, dict) else {}
+    # Runs scored before SOLO offered a choice had only the one model.
+    return {"id": str(block.get("id") or BASE_ID), "name": str(block.get("name") or BASE_NAME)}
 
 
 def ml_for_run(store: RunStore, run_id: str) -> dict[str, Any]:
     rd = store.run_dir(run_id)
     path = rd.root / ML_FILE
-    out: dict[str, Any] = {"run_id": run_id, "scored": path.is_file()}
+    from solo.ml.rank import run_model
+
+    out: dict[str, Any] = {"run_id": run_id, "scored": path.is_file(), "model": run_model(rd.root)}
     if not path.is_file():
         return out
     try:
         out["health"] = json.loads((rd.root / ML_HEALTH_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         out["health"] = {}
+    out["scored_with"] = _scored_with(out["health"])
     frame = _read_frame(path)
     assert frame is not None
     cols = [c for c in ML_COLUMNS if c in frame.columns]

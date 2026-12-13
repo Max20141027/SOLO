@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -146,6 +147,15 @@ def test_planet_models_and_fake_planet_pages(client: TestClient, tmp_path: Path)
         "--run-id",
         "demo_example",
     ]
+    assert "--model" not in build_args("ml", {"run_id": "demo_example"}, tmp_path)
+    for kind in ("ml", "vet"):
+        args = build_args(kind, {"run_id": "demo_example", "model": "new_1.0"}, tmp_path)
+        assert args[args.index("--model") + 1] == "new_1.0"
+        with pytest.raises(ValueError):
+            build_args(kind, {"run_id": "demo_example", "model": "--config x"}, tmp_path)
+    assert "--model" not in build_args(
+        "search", {"run_id": "r", "sector": 1, "model": "new_1.0"}, tmp_path
+    )
     assert client.get("/api/runs/demo_example/ml").json()["scored"] is False
     run = tmp_path / "runs" / "demo_example"
     pd.DataFrame(
@@ -162,7 +172,50 @@ def test_planet_models_and_fake_planet_pages(client: TestClient, tmp_path: Path)
     ).to_parquet(run / "s4_ml.parquet")
     ml = client.get("/api/runs/demo_example/ml").json()
     assert ml["scored"] and ml["n_kept"] == 2 and [r["event_id"] for r in ml["new"]] == ["b"]
-    assert ml["dropped_by"] == {"codip": 1} and ml["models"]["installed"] is False
+    assert ml["dropped_by"] == {"codip": 1}
+    # With no model files in the data folder SOLO uses the ones it comes with.
+    own = ml["models"]
+    assert own["installed"] is True and own["bundled"] is True
+    assert [(c["id"], c["ready"]) for c in own["choices"]] == [
+        ("base", True),
+        ("astrascout_1.0", True),
+    ]
+    assert ml["scored_with"] == {"id": "base", "name": "Base"}
+
+    folder = tmp_path / "models" / "phase4"
+    folder.mkdir(parents=True)
+    block = {"file": "m1.txt", "cut_drop": 0.2, "cut95": 0.5, "min_coverage": 0.8}
+    (folder / "ml_meta.json").write_text(
+        json.dumps({"model1": {**block, "features": ["a", "b"]}, "model2": {"file": "m2.npz"}})
+    )
+    (folder / "m1.txt").write_text("tree")
+    (folder / "ml_model_new_1.0.json").write_text(
+        json.dumps(
+            {
+                "id": "new_1.0",
+                "name": "New 1.0",
+                "about": "A newer model.",
+                "facts": ["Reads three numbers."],
+                "model1": {**block, "file": "m1_new.txt", "features": ["a", "b", "c"]},
+            }
+        )
+    )
+    status = client.get("/api/models").json()
+    assert status["installed"] and status["bundled"] is False
+    base, new = status["choices"]
+    assert (base["id"], base["name"], base["n_inputs"], base["ready"]) == ("base", "Base", 2, True)
+    assert base["about"] and base["facts"]
+    assert (new["id"], new["name"], new["n_inputs"], new["ready"]) == (
+        "new_1.0",
+        "New 1.0",
+        3,
+        False,
+    )
+    assert new["about"] == "A newer model." and new["facts"] == ["Reads three numbers."]
+    (run / "ml_health.json").write_text(
+        json.dumps({"models": {"model1": {"id": "new_1.0", "name": "New 1.0"}}})
+    )
+    assert client.get("/api/runs/demo_example/ml").json()["scored_with"]["name"] == "New 1.0"
 
     inj = tmp_path / "injections" / "grid1"
     inj.mkdir(parents=True)
@@ -244,7 +297,22 @@ def test_gentle_uses_two_cores_and_one_job_at_a_time(tmp_path: Path) -> None:
     assert s["gentle"] is True and s["intro_seen"] is True
     jobs = c.post("/api/jobs/pipeline", json={"sector": 61, "run_id": "s61_test"}).json()
     assert all(j["params"].get("workers") == 2 for j in jobs)
+    assert all(j["params"].get("model") is None for j in jobs)
     assert c.get("/api/jobs").json()["max_parallel"] == 1
+    wanted = {"sector": 62, "run_id": "s62_test", "model": "new_1.0"}
+    assert c.post("/api/jobs/pipeline", json=wanted).status_code == 422
+    folder = tmp_path / "data" / "models" / "phase4"
+    folder.mkdir(parents=True)
+    block = {"file": "m1.txt", "features": ["a"]}
+    (folder / "ml_meta.json").write_text(json.dumps({"model1": block, "model2": {}}))
+    (folder / "ml_model_new_1.0.json").write_text(
+        json.dumps({"id": "new_1.0", "name": "New 1.0", "model1": {**block, "file": "m1_new.txt"}})
+    )
+    assert c.post("/api/jobs/pipeline", json=wanted).status_code == 422
+    (folder / "m1_new.txt").write_text("tree")
+    picked = c.post("/api/jobs/pipeline", json=wanted).json()
+    assert all(j["params"]["model"] == "new_1.0" for j in picked)
+    assert len(c.get("/api/jobs").json()["jobs"]) == len(jobs) + len(picked)
 
 
 def test_dip_list_version_changes_only_when_the_tables_change(

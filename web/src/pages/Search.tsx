@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type Device, type Job } from "../api";
 import { useLoad } from "../hooks";
 import { ErrorNote, PageHeader } from "../components/Shell";
+import { ModelPicker } from "../components/ModelChoice";
 
 const STATUS: Record<Job["status"], { word: string; cls: string }> = {
   queued: { word: "Waiting for a free slot", cls: "text-muted" },
@@ -149,6 +150,8 @@ export default function Search() {
   const jobs = useLoad(() => api.jobs(), []);
   const dev = useLoad(() => api.device(), []);
   const runs = useLoad(() => api.runs(), []);
+  const planetModels = useLoad(() => api.models(), []);
+  const [model, setModel] = useState("base");
   const [sectors, setSectors] = useState<number[]>([]);
   const [name, setName] = useState("");
   const [named, setNamed] = useState(false);
@@ -215,6 +218,9 @@ export default function Search() {
     }
   };
   const runFor = (n: number) => (sectors.length > 1 ? `${name}_s${n}` : name);
+  // With one model on this computer there is nothing to pick, and the run uses that one.
+  const modelChoices = planetModels.data?.choices ?? [];
+  const pickModel = modelChoices.length > 1;
   const p = (n: number) => ({
     sector: n,
     run_id: runFor(n),
@@ -223,6 +229,7 @@ export default function Search() {
     limit: limit ? Number(limit) : undefined,
     workers: workers ? Number(workers) : undefined,
     max_tier: Number(tier),
+    model: pickModel ? model : undefined,
   });
 
   return (
@@ -289,6 +296,19 @@ export default function Search() {
                 <option value="3">stage 3: everything</option>
               </select>
             </Field>
+            {pickModel && (
+              <div className="py-1.5 text-sm">
+                <div className="mb-1 flex items-baseline justify-between gap-3">
+                  <span className="text-muted">Planet model</span>
+                  <span className="text-xs text-faint">Scores the dips of this search after the checks.</span>
+                </div>
+                <ModelPicker name="search-planet-model" choices={modelChoices} value={model} onChange={setModel} disabled={demo} compact />
+                <p className="mt-1 text-xs text-faint">
+                  The checks and their results are the same with either model. Later you can score the run again with the
+                  other one, on its Planet models page.
+                </p>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button data-tour="start" className="btn-accent" disabled={busy || demo || !sectors.length || !name}>{sectors.length > 1 ? `Start ${sectors.length} searches` : "Start"}</button>
               <button type="button" className="btn" disabled={busy || demo || !sectors.length} onClick={() => act(async () => {
@@ -394,7 +414,7 @@ export default function Search() {
                           {j.kind === "search" && (j.status === "stopped" || j.status === "failed") && (
                             <button className="btn py-0.5 text-xs" onClick={() => act(async () => {
                               const s = await api.addJob("search", { ...j.params, resume: true });
-                              const v = await api.addJob("vet", { run_id: j.run_id, max_tier: j.params.max_tier ?? 2 }, s.id);
+                              const v = await api.addJob("vet", { run_id: j.run_id, max_tier: j.params.max_tier ?? 2, model: j.params.model }, s.id);
                               await api.addJob("report", { run_id: j.run_id }, v.id);
                             })}>
                               Continue
@@ -405,7 +425,7 @@ export default function Search() {
                               const f = await api.addJob("fetch", { ...j.params });
                               if (j.run_id) {
                                 const s = await api.addJob("search", { ...j.params }, f.id);
-                                const v = await api.addJob("vet", { run_id: j.run_id, max_tier: j.params.max_tier ?? 2 }, s.id);
+                                const v = await api.addJob("vet", { run_id: j.run_id, max_tier: j.params.max_tier ?? 2, model: j.params.model }, s.id);
                                 await api.addJob("report", { run_id: j.run_id }, v.id);
                               }
                             })}>

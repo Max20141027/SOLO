@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import traceback
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -35,9 +36,13 @@ __all__ = [
     "cluster_pileups",
     "decide",
     "load_models",
+    "model_choices",
     "model_dir",
+    "models_folder",
     "rank_run",
     "reason_phrases",
+    "remember_run_model",
+    "run_model",
     "summary_lines",
     "veto_for",
 ]
@@ -45,6 +50,12 @@ __all__ = [
 ML_FILE = "s4_ml.parquet"
 ML_HEALTH_FILE = "ml_health.json"
 META_FILE = "ml_meta.json"
+RUN_MODEL_FILE = "ml_model.json"
+CHOICE_GLOB = "ml_model_*.json"
+BASE_ID = "base"
+BASE_NAME = "Base"
+BUNDLED_DIR = Path(__file__).resolve().parent / "models"
+ID_OK = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
 TOP_SHARE = 0.95
 CLIP = 5.0
 TABLE_ROWS = 20
@@ -101,8 +112,14 @@ EVENT_WORDS = {
 STATUS_WORDS = {"pass": "passed", "fail": "failed", "uncertain": "unsure", "not_run": "not run"}
 
 
+def models_folder(data_root: Path) -> Path:
+    """Where the planet models are read from: SOLO's own copy, unless the data folder has a set."""
+    own = Path(data_root) / "models" / "phase4"
+    return own if (own / META_FILE).is_file() else BUNDLED_DIR
+
+
 def model_dir(cfg: Any) -> Path:
-    return Path(cfg.data.root) / "models" / "phase4"
+    return models_folder(Path(cfg.data.root))
 
 
 def _group(name: str) -> str:
@@ -142,8 +159,78 @@ class MlModels:
     problems: list[str] = field(default_factory=list)
 
 
-def load_models(directory: Path) -> MlModels:
-    from solo.ml.cnn import ShapeNet
+def _words(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, list):
+        return [str(v) for v in value if str(v).strip()]
+    return []
+
+
+def _choice(
+    model_id: str, name: Any, block: dict[str, Any], extra: dict[str, Any]
+) -> dict[str, Any]:
+    return {
+        "id": model_id,
+        "name": str(name or model_id),
+        "about": str(extra.get("about") or ""),
+        "facts": _words(extra.get("facts")),
+        "model1": block,
+    }
+
+
+def model_choices(directory: Path) -> list[dict[str, Any]]:
+    directory = Path(directory)
+    try:
+        meta = json.loads((directory / META_FILE).read_text(encoding="utf-8"))
+        base = meta["model1"]
+        if not isinstance(base, dict):
+            return []
+    except Exception:
+        return []
+    out = [_choice(BASE_ID, base.get("name") or BASE_NAME, base, base)]
+    seen = {BASE_ID}
+    for path in sorted(directory.glob(CHOICE_GLOB)):
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            model_id = str(entry["id"])
+            block = entry["model1"]
+            usable = (
+                isinstance(block, dict)
+                and isinstance(block.get("file"), str)
+                and isinstance(block.get("features"), list)
+                and Path(block["file"]).name == block["file"]
+            )
+        except Exception:
+            continue
+        if not usable or model_id in seen or not ID_OK.match(model_id):
+            continue
+        seen.add(model_id)
+        out.append(_choice(model_id, entry.get("name"), block, entry))
+    return out
+
+
+def run_model(root: Path) -> str | None:
+    try:
+        wanted = json.loads((Path(root) / RUN_MODEL_FILE).read_text(encoding="utf-8"))["model1"]
+    except Exception:
+        return None
+    return wanted if isinstance(wanted, str) and ID_OK.match(wanted) else None
+
+
+def remember_run_model(root: Path, directory: Path, model_id: str) -> str:
+    found = next((c for c in model_choices(directory) if c["id"] == model_id), None)
+    if found is None:
+        raise ValueError(f"there is no planet model {model_id!r} in {directory}")
+    if not (Path(directory) / found["model1"]["file"]).is_file():
+        raise ValueError(f"the file of planet model {model_id!r} is missing from {directory}")
+    tmp = Path(root) / (RUN_MODEL_FILE + ".tmp")
+    tmp.write_text(json.dumps({"model1": model_id}, indent=1), encoding="utf-8")
+    tmp.replace(Path(root) / RUN_MODEL_FILE)
+    return str(found["name"])
+
+
+def load_models(directory: Path, choice: str | None = None) -> MlModels:
     from solo.ml.gbm import load_gbm
 
     models = MlModels()
@@ -153,6 +240,14 @@ def load_models(directory: Path) -> MlModels:
     except Exception as exc:
         models.problems.append(f"model settings file unreadable ({type(exc).__name__})")
         return models
+    wanted = choice if choice is not None else BASE_ID
+    picked = next((c for c in model_choices(directory) if c["id"] == wanted), None)
+    if picked is None:
+        models.problems.append(
+            f"model 1 not loaded (no planet model {wanted!r} in the models folder)"
+        )
+        return _load_model2(models, directory)
+    models.meta["model1"] = {**picked["model1"], "id": picked["id"], "name": picked["name"]}
     try:
         m1 = load_gbm(directory / models.meta["model1"]["file"])
         expected = tuple(models.meta["model1"]["features"])
@@ -161,6 +256,12 @@ def load_models(directory: Path) -> MlModels:
         models.m1 = m1
     except Exception as exc:
         models.problems.append(f"model 1 not loaded ({type(exc).__name__}: {exc})")
+    return _load_model2(models, directory)
+
+
+def _load_model2(models: MlModels, directory: Path) -> MlModels:
+    from solo.ml.cnn import ShapeNet
+
     try:
         models.m2 = ShapeNet.load(directory / models.meta["model2"]["file"])
     except Exception as exc:
@@ -196,7 +297,7 @@ def decide(
     veto: str | None = None,
 ) -> tuple[str, str]:
     if veto is not None:
-        return "DROP", f"Phase 2 check failed: {TEST_WORDS.get(veto, veto)}"
+        return "DROP", f"a check failed: {TEST_WORDS.get(veto, veto)}"
     valid = [v is not None and math.isfinite(v) for v in (m1, m2)]
     if not all(valid):
         return "KEEP", "a model score is missing"
@@ -485,10 +586,13 @@ def rank_run(
     say: Callable[[str], None] = lambda line: None,
 ) -> dict[str, Any]:
     root = Path(root)
-    models = models if models is not None else load_models(model_dir(cfg))
+    if models is None:
+        models = load_models(model_dir(cfg), run_model(root))
     for problem in models.problems:
         say(f"WARNING: {problem}; affected dips are kept and not scored by that model")
         log.warning("ml.model_problem", problem=problem)
+    if models.m1 is not None and models.meta.get("model1", {}).get("name"):
+        say(f"Model 1 is {models.meta['model1']['name']}.")
     frame = event_feature_rows(root)
     n = len(frame)
     health: dict[str, Any] = {"n_dips": n, "problems": list(models.problems)}
@@ -793,7 +897,7 @@ def summary_lines(result: dict[str, Any], rows: int = TABLE_ROWS) -> list[str]:
             f"{TEST_WORDS.get(k, k)} {v}" for k, v in h.get("n_drop_by_veto", {}).items() if v
         )
         lines.append(
-            f"Dropped by a failed Phase 2 check ({h['veto_mode']} glitch rule): {by or 'none'}; "
+            f"Dropped by a failed check ({h['veto_mode']} glitch rule): {by or 'none'}; "
             f"dropped by both models: {h.get('n_drop_by_models', 0)}; "
             f"dropped as same-moment pile-ups: {h.get('n_drop_by_cluster', 0)}; "
             f"dropped by the MIT cross-check: {h.get('n_drop_by_qlp', 0)}"
@@ -824,7 +928,7 @@ def _known(rows: pd.DataFrame) -> pd.Series:
 def _table(rows: pd.DataFrame, n: int, number: bool = False) -> list[str]:
     out = [
         f"{'#':>3} {'':5} {'TIC':>10} {'BTJD':>9} {'hours':>5} {'real h':>6} {'depth ppm':>9} {'score':>5} {'rank':>11} "
-        f"{'shape model':>15}  {'Phase 2':<16} reasons (+ raises, - lowers)"
+        f"{'shape model':>15}  {'checks':<16} reasons (+ raises, - lowers)"
     ]
     for pos, (_, r) in enumerate(rows.iterrows(), 1):
         m2 = r["m2_score"]

@@ -1130,11 +1130,18 @@ def vet_command(
         bool,
         typer.Option("--ml/--no-ml", help="Score every dip with the planet models afterwards."),
     ] = True,
+    model: Annotated[
+        str | None,
+        typer.Option(
+            "--model",
+            help="Planet model that scores this run (for example base); the run remembers it.",
+        ),
+    ] = None,
     config: ConfigOption = None,
     data_dir: DataDirOption = None,
     log_level: LogLevelOption = "WARNING",
 ) -> None:
-    """Run the vetting checks on a sector run, then score the dips if the planet models are there."""
+    """Run the vetting checks on a sector run, then score the dips with the planet models."""
     cfg = _setup(config, data_dir, log_level)
     if asteroids not in ("skybot", "local"):
         raise typer.BadParameter("choose skybot or local", param_hint="--asteroids")
@@ -1156,6 +1163,7 @@ def vet_command(
     hint = vet_resume_hint(run_id, " ".join(flags), cfg.data.root)
     run_dir = _open_run(cfg, run_id, hint)
     _need_sector_run(run_dir, run_id, "The vetting")
+    _remember_model(run_dir, cfg, model)
     from solo.notify import notify
     from solo.power import keep_awake
     from solo.vet import vet_run
@@ -1247,22 +1255,35 @@ def vet_command(
     )
 
 
+def _remember_model(run_dir: RunDir, cfg: SoloConfig, model: str | None) -> None:
+    if model is None:
+        return
+    from solo.ml.rank import model_dir, remember_run_model
+
+    try:
+        name = remember_run_model(run_dir.root, model_dir(cfg), model)
+    except (ValueError, OSError) as exc:
+        _print_stop(f"can't use planet model {model}: {exc}")
+        raise typer.Exit(code=EXIT_ERROR) from exc
+    console.print(f"This run's dips are scored with the planet model {name}.", soft_wrap=True)
+
+
 def _ml_rank(run_dir: RunDir, cfg: SoloConfig, workers: int) -> dict[str, Any] | None:
     from solo.ml.rank import META_FILE, model_dir, rank_run, summary_lines
 
     folder = model_dir(cfg)
     if not (folder / META_FILE).is_file():
-        # The model files are not part of SOLO itself; without them there is nothing to score.
+        # The model files come with SOLO; this only happens when its copy of them is damaged.
         console.print(
-            f"The planet models are not on this computer (SOLO looks in {folder}), so the dips "
-            "are not scored by them. The checks' results are complete without them.",
+            f"The planet model files are missing (SOLO looks in {folder}), so the dips are "
+            "not scored by them. The checks' results are complete without them.",
             soft_wrap=True,
             markup=False,
         )
         return {"skipped": "no models"}
     console.print(
         "Scoring every dip with the two planet models (model 1 reads the check results, "
-        "model 2 looks at the dip's shape). A dip is dropped only when a strong Phase 2 check "
+        "model 2 looks at the dip's shape). A dip is dropped only when a strong check "
         "ran and failed (same dip in nearby stars, already catalogued, companion star, or other "
         "stars dipping at the same time), when both models score it below their strict cutoffs, "
         "when many other stars dip at the same moment, or when MIT's independent light curve (QLP) "
@@ -1280,7 +1301,7 @@ def _ml_rank(run_dir: RunDir, cfg: SoloConfig, workers: int) -> dict[str, Any] |
         _warn("cli.ml_rank_failed", error=f"{type(exc).__name__}: {exc}")
         err_console.print(
             f"[yellow]planet models could not run ({escape(type(exc).__name__)}: "
-            f"{escape(str(exc)[:200])}); Phase 2 results are unchanged[/yellow]",
+            f"{escape(str(exc)[:200])}); the checks' results are unchanged[/yellow]",
             soft_wrap=True,
         )
         return None
@@ -1295,16 +1316,24 @@ def ml_rank_command(
     workers: Annotated[
         int, typer.Option("--workers", min=1, help="CPU workers for cutting dip windows.")
     ] = 4,
+    model: Annotated[
+        str | None,
+        typer.Option(
+            "--model",
+            help="Planet model that scores this run (for example base); the run remembers it.",
+        ),
+    ] = None,
     config: ConfigOption = None,
     data_dir: DataDirOption = None,
     log_level: LogLevelOption = "WARNING",
 ) -> None:
-    """Score a vetted run's dips with the two planet models (needs the model files)."""
+    """Score a vetted run's dips with the two planet models."""
     cfg = _setup(config, data_dir, log_level)
     run_dir = _open_run(cfg, run_id, f"solo ml-rank --run-id {run_id}")
     if not run_dir.vetting_path.is_file():
         _print_stop(f"run {run_id} has not been vetted yet; run solo vet first")
         raise typer.Exit(code=EXIT_ERROR)
+    _remember_model(run_dir, cfg, model)
     result = _ml_rank(run_dir, cfg, workers)
     if result is None:
         raise typer.Exit(code=EXIT_PARTIAL)

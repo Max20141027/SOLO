@@ -4,6 +4,7 @@ import { api, type MlRow } from "../api";
 import { useLoad } from "../hooks";
 import { fmt } from "../format";
 import { Empty, ErrorNote, Loading, PageHeader } from "../components/Shell";
+import { ModelPicker } from "../components/ModelChoice";
 
 const VETO_WORDS: Record<string, string> = {
   codip: "same dip in nearby stars",
@@ -34,7 +35,7 @@ function MlTable({ rows, runId, total }: { rows: MlRow[]; runId: string; total: 
             <th className="text-right">Depth (ppm)</th>
             <th className="text-right" title="Model 1 reads the check results">Model 1</th>
             <th className="text-right" title="Model 2 looks at the dip's shape">Model 2</th>
-            <th>Phase 2 checks</th>
+            <th>Checks</th>
             <th>Why model 1 scored it so</th>
           </tr>
         </thead>
@@ -70,15 +71,24 @@ export default function Models() {
   const ml = useLoad(() => api.runMl(runId), [runId, tick]);
   const d = ml.data;
 
-  async function score() {
+  const [pick, setPick] = useState<string | null>(null);
+
+  async function score(model?: string) {
     try {
-      await api.addJob("ml", { run_id: runId });
+      await api.addJob("ml", { run_id: runId, model });
       setNote("Started. Follow it on the Search page; this page shows the result when it's done.");
       setTick((t) => t + 1);
     } catch (e) {
       setNote(String(e));
     }
   }
+
+  const usedName = d?.scored_with?.name;
+  const choices = d?.models.choices ?? [];
+  const several = choices.length > 1;
+  // What the picker starts on: the model this run was scored with, or the one picked when it was started.
+  const usedId = d?.scored_with?.id ?? d?.model ?? "base";
+  const picked = choices.find((c) => c.id === (pick ?? usedId)) ?? choices[0];
 
   return (
     <>
@@ -97,14 +107,20 @@ export default function Models() {
         <Empty title="This run hasn't been scored by the planet models yet">
           {d.models.installed ? (
             <>
-              <p>Runs checked with SOLO 0.3 or later are scored by themselves. For this one, start it here; it takes a few minutes.</p>
-              <button className="btn-accent mt-3" onClick={score}>Score with the planet models</button>
+              <p>Runs checked with SOLO 0.7 or later are scored by themselves. For this one, start it here; it takes a few minutes.</p>
+              {several && picked && (
+                <div className="mt-3 max-w-[720px] text-left">
+                  <ModelPicker name="run-planet-model" choices={choices} value={picked.id} onChange={setPick} />
+                </div>
+              )}
+              <button className="btn-accent mt-3" onClick={() => score(several ? picked?.id : undefined)} disabled={!!note || (several && !picked?.ready)}>
+                {several && picked ? `Score with ${picked.name}` : "Score with the planet models"}
+              </button>
             </>
           ) : (
             <p>
-              The planet model files aren't on this computer. They are separate files that don't come with SOLO yet; SOLO looks
-              for them in the <span className="num">models/phase4</span> folder inside your data folder. The checks work the same
-              without them.
+              The planet model files are missing from this copy of SOLO. They come with SOLO, so installing SOLO again puts them
+              back. The checks work the same without them.
             </p>
           )}
           {note && <p className="mt-2 text-accent">{note}</p>}
@@ -114,10 +130,29 @@ export default function Models() {
         <div className="space-y-7">
           <p className="max-w-[860px] text-sm text-muted">
             Two models give every dip a planet score from 0 to 1: model 1 reads the results of the checks, model 2 looks only
-            at the dip's shape. They are a second opinion next to the Phase 2 checks, not a replacement. A dip is dropped only
+            at the dip's shape. They are a second opinion next to SOLO's checks, not a replacement. A dip is dropped only
             when a strong check failed, both models score it low, many stars dip at the same moment, or MIT's own light curve
             clearly shows no dip. Hours in brackets are the length measured on the unsmoothed light.
           </p>
+          <div className="max-w-[860px] text-sm">
+            <p>
+              Model 1 for this run: <span className="font-semibold text-ink">{usedName ?? "Base"}</span>.
+            </p>
+            {several && picked && (
+              <details className="mt-2 rounded border border-line bg-raised p-3">
+                <summary className="cursor-pointer text-ink">Score this run again with another model</summary>
+                <p className="mb-2 mt-2 text-muted">
+                  Scoring again replaces the scores on this page with the picked model's. The checks are not run again, and
+                  it takes a few minutes. Other runs keep their own model.
+                </p>
+                <ModelPicker name="run-planet-model" choices={choices} value={picked.id} onChange={setPick} />
+                <button className="btn-accent mt-3" onClick={() => score(picked.id)} disabled={!picked.ready || !!note || picked.id === usedId}>
+                  {picked.id === usedId ? `Already scored with ${picked.name}` : `Score again with ${picked.name}`}
+                </button>
+                {note && <p className="mt-2 text-accent">{note}</p>}
+              </details>
+            )}
+          </div>
           <section>
             <h2 className="section-title mb-2">New dips: not on any catalogue we checked ({fmt(d.new?.length ?? 0)} shown)</h2>
             {d.new && d.new.length > 0 ? <MlTable rows={d.new} runId={runId} total={d.n_dips ?? 0} /> : <p className="text-sm text-muted">None kept.</p>}

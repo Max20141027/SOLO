@@ -5,6 +5,7 @@ SOLO_data/
 *.parquet
 *.npz
 !tests/fixtures/**/*.npz
+!solo/ml/models/*.npz
 !tests/fixtures/**/*.parquet
 runs/
 cache/

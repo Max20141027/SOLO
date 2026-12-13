@@ -2,6 +2,15 @@
 
 Newest first. Each update of the app shows the entries since the version you had.
 
+## 0.7.0 (2026-12-13)
+- New: the planet models now come with SOLO. Until now they were separate files that were not part of SOLO, so the Planet models page stayed empty. From this version on, every search is scored by them after the checks. A run you checked earlier can be scored from its Planet models page.
+- New: a second planet model to pick from, AstraScout 1.0, next to the first one, Base. The Search page asks which of the two scores a search, and a run's Planet models page can score the run again with the other one. In a terminal: `--model base` or `--model astrascout_1.0` on `solo vet` and `solo ml-rank`.
+- What to expect from AstraScout 1.0. It reads the results of five more checks than Base and gives a much shorter list of planet-like new dips, while keeping about as many known planets. On a sector that neither model had seen, it called 47 new dips planet-like where Base called 294, and it called 137 of the 200 dips of known planets planet-like where Base called 132. Most of the dips it leaves out are ones that SOLO's own checks reject anyway. It is new and has been tried on nine searches so far.
+- What the models do not do. They only sort the dips a search found: they do not find more planets, and they do not choose the leads. The leads are still chosen by SOLO's checks.
+- For the new dips with the highest scores (at most 80 per search), SOLO also fetches MIT's own light curve of the star from NASA's MAST archive, a small file of about 0.2 MB each, to see whether the dip shows there too.
+- If your data folder has model files of its own (in `models/phase4`), SOLO keeps using those.
+- The automatic checks of SOLO's code on Linux pass again. They had stopped at a type check since 0.6.3. Nothing changes inside SOLO from this.
+
 ## 0.6.4 (2026-12-11)
 - Fixed on Windows: on a computer with Smart App Control switched on, an update could fail for hours, because Windows refused one of SOLO's starter programs ("An Application Control policy has blocked this file"). Most updates change only SOLO's own code. Those are now put in place without the starter programs, so that refusal no longer stops them. An update that also changes the other parts SOLO is built from still needs them, and may have to wait until Windows allows them again.
 - Fixed: with "Install updates by themselves" switched on, an update that failed was tried again about every two minutes, and every try closed SOLO and opened it again. After a failed update SOLO now waits six hours before it tries again. "Check now" in Settings tries at once.

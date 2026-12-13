@@ -132,10 +132,11 @@ export type MlRow = {
   shortlist_pos?: number | null; ml_verdict: string; ml_why?: string; ml_veto?: string; m2_disagrees?: boolean;
   m1_reasons?: string; p2_verdict?: string | null; p2_lead_grade?: string; known?: boolean; catalogue?: string; qlp_status?: string;
 };
-export type Models = { installed: boolean; folder: string; veto_mode?: string };
+export type ModelChoice = { id: string; name: string; about: string; facts: string[]; n_inputs: number; ready: boolean };
+export type Models = { installed: boolean; folder: string; veto_mode?: string; choices?: ModelChoice[] };
 export type RunMl = {
   run_id: string; scored: boolean; n_dips?: number; n_kept?: number; kept?: MlRow[]; new?: MlRow[];
-  dropped_by?: Record<string, number>; health?: Record<string, unknown>; models: Models;
+  dropped_by?: Record<string, number>; health?: Record<string, unknown>; models: Models; scored_with?: { id: string; name: string }; model?: string | null;
 };
 export type Completeness = Record<string, string | number | null>;
 export type InjectionRun = { name: string; finished: boolean; n_fakes: number | null; planned?: number | null; rules_version?: number | null; created?: string | null; sources?: string[] };
@@ -280,6 +281,7 @@ export const api = {
   downloads: () => get<Downloads>("/api/downloads"),
   cite: () => get<Cite>("/api/cite"),
   runMl: (id: string) => get<RunMl>(`/api/runs/${encodeURIComponent(id)}/ml`),
+  models: () => get<Models>("/api/models"),
   injections: () => get<InjectionRun[]>("/api/injections"),
   dipBrief: (run: string, ev: string) => get<DipBrief>(`/api/runs/${encodeURIComponent(run)}/candidates/${encodeURIComponent(ev)}/brief`),
   runBrief: (run: string) => get<{ brief: string[] }>(`/api/runs/${encodeURIComponent(run)}/brief`),
@@ -299,7 +301,7 @@ export const api = {
   jobs: () => get<{ jobs: Job[]; max_parallel: number; demo: boolean }>("/api/jobs"),
   job: (id: number) => get<Job>(`/api/jobs/${id}`),
   addJob: (kind: string, params: Record<string, unknown>, after?: number) => send<Job>("/api/jobs", { kind, params, after }),
-  pipeline: (p: { sector: number; run_id: string; workers?: number; tmag_max?: number; limit?: number; max_tier?: number; download?: boolean }) =>
+  pipeline: (p: { sector: number; run_id: string; workers?: number; tmag_max?: number; limit?: number; max_tier?: number; download?: boolean; model?: string }) =>
     send<Job[]>("/api/jobs/pipeline", p),
   stopJob: (id: number) => send<Job>(`/api/jobs/${id}/stop`, {}),
   runs: () => get<Run[]>("/api/runs"),

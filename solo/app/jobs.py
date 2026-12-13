@@ -30,6 +30,7 @@ from solo.app.drive import on_spinning_disk
 __all__ = ["JOB_KINDS", "JobRunner", "build_args"]
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+MODEL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
 JOB_KINDS = ("plan", "fetch", "search", "vet", "ml", "report")
 HEAVY = {"fetch", "search"}
 ACTIVE = ("queued", "waiting", "running", "stopping", "pausing", "paused")
@@ -107,6 +108,11 @@ def build_args(kind: str, p: dict[str, Any], data_root: Path) -> list[str]:
         return [*args, *common]
     if not run_id:
         raise ValueError("pick a run")
+    model: list[str] = []
+    if kind in ("vet", "ml") and p.get("model") not in (None, ""):
+        if not MODEL_ID_RE.match(str(p["model"])):
+            raise ValueError("that is not the name of a planet model")
+        model = ["--model", str(p["model"])]
     if kind == "vet":
         args = ["vet", "--run-id", str(run_id)]
         tier = _int(p, "max_tier", 0, 3)
@@ -119,10 +125,10 @@ def build_args(kind: str, p: dict[str, Any], data_root: Path) -> list[str]:
         args += ["--max-download-gb", f"{float(8 if gb in (None, '') else gb):g}"]
         if p.get("restart"):
             args.append("--restart")
-        return [*args, *common]
+        return [*args, *model, *common]
     if kind == "ml":
         workers = _int(p, "workers", 1, 256)
-        return ["ml-rank", "--run-id", str(run_id), "--workers", str(workers or 4), *common]
+        return ["ml-rank", "--run-id", str(run_id), "--workers", str(workers or 4), *model, *common]
     return ["report", "--run-id", str(run_id), *common]
 
 

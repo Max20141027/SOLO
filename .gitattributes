@@ -6,3 +6,5 @@
 *.bat text eol=crlf
 # The README's pictures are for the GitHub page; the install files leave them out.
 docs/screenshots export-ignore
+# The planet model files stay byte for byte as trained: their checksums are in the settings beside them.
+solo/ml/models/*.txt -text

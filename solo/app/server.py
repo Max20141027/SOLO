@@ -22,7 +22,13 @@ from solo.app.askmodel import AskManager
 from solo.app.assistant import ProgressClock, dip_brief, facts_text, job_status, run_brief
 from solo.app.device import device_report
 from solo.app.jobs import JobRunner
-from solo.app.phase4 import injection_detail, list_injections, ml_for_run, ml_row, models_status
+from solo.app.phase4 import (
+    injection_detail,
+    list_injections,
+    ml_for_run,
+    ml_row,
+    models_status,
+)
 from solo.app.settings import app_home, forget_old_keys, load_settings, save_settings
 from solo.app.store import MAX_POINTS, RunStore, clean
 from solo.app.updater import UPDATE_REPO, UpdateManager, local_changelog
@@ -207,6 +213,7 @@ class PipelineIn(BaseModel):
     limit: int | None = Field(default=None, ge=1)
     max_tier: int = Field(default=2, ge=0, le=3)
     download: bool = True
+    model: str | None = Field(default=None, max_length=40)
 
 
 DRIVE_WAIT_NOTE = (
@@ -507,6 +514,12 @@ def create_app(
         try:
             if (ctx.real.data_root / "runs" / body.run_id).exists():
                 raise ValueError(f"there is already a run called {body.run_id}")
+            if body.model is not None:
+                ready = [
+                    c["id"] for c in models_status(ctx.real.data_root)["choices"] if c["ready"]
+                ]
+                if body.model not in ready:
+                    raise ValueError("that planet model is not on this computer")
             out: list[dict[str, Any]] = []
             after = None
             if body.download:
@@ -605,7 +618,7 @@ def create_app(
             for r in (ml.get("new") or [])[:10]:
                 context += (
                     f"\nNew kept dip TIC {r.get('tic_id')}: model scores {r.get('m1_score')}/{r.get('m2_score')}, "
-                    f"{r.get('duration_h')} h, {r.get('depth_ppm')} ppm, Phase 2 {r.get('p2_verdict')}."
+                    f"{r.get('duration_h')} h, {r.get('depth_ppm')} ppm, checks: {r.get('p2_verdict')}."
                 )
         try:
             return {"id": ask.ask(body.question, context)}

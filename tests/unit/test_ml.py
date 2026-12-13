@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -13,7 +14,19 @@ from solo.ml import rank as rank_mod
 from solo.ml.cnn import ShapeNet
 from solo.ml.features import design_matrix
 from solo.ml.gbm import load_gbm
-from solo.ml.rank import MlModels, decide, load_models, rank_run, summary_lines, veto_for
+from solo.ml.rank import (
+    BUNDLED_DIR,
+    MlModels,
+    decide,
+    load_models,
+    model_choices,
+    models_folder,
+    rank_run,
+    remember_run_model,
+    run_model,
+    summary_lines,
+    veto_for,
+)
 
 META = {
     "model1": {
@@ -139,6 +152,134 @@ def test_load_models_missing_files_report_problems(tmp_path):
     (tmp_path / "ml_meta.json").write_text(json.dumps(META))
     models = load_models(tmp_path)
     assert models.m1 is None and models.m2 is None and len(models.problems) == 2
+
+
+def _second_model(folder: Path, model_id: str = "other_1.0", **extra) -> None:
+    (folder / "m1b.txt").write_text(TREE_TEXT.replace("feature_names=a b", "feature_names=b a"))
+    entry = {
+        "id": model_id,
+        "name": "Other 1.0",
+        "about": "A second model.",
+        "facts": ["Reads two numbers."],
+        "model1": {
+            "file": "m1b.txt",
+            "cut_drop": 0.3,
+            "cut95": 0.6,
+            "min_coverage": 0.5,
+            "features": ["b", "a"],
+        },
+        **extra,
+    }
+    (folder / f"ml_model_{model_id}.json").write_text(json.dumps(entry))
+
+
+def test_base_is_the_only_choice_until_another_model_is_added(tmp_path):
+    assert model_choices(tmp_path) == []
+    (tmp_path / "ml_meta.json").write_text(json.dumps(META))
+    _write_model(tmp_path)
+    assert [(c["id"], c["name"]) for c in model_choices(tmp_path)] == [("base", "Base")]
+    models = load_models(tmp_path)
+    assert models.m1.feature_names == ("a", "b")
+    assert models.meta["model1"]["id"] == "base" and models.meta["model1"]["name"] == "Base"
+
+
+def test_another_model_is_loaded_with_its_own_cutoffs(tmp_path):
+    (tmp_path / "ml_meta.json").write_text(json.dumps(META))
+    _write_model(tmp_path)
+    _second_model(tmp_path)
+    found = model_choices(tmp_path)
+    assert [c["id"] for c in found] == ["base", "other_1.0"]
+    assert found[1]["about"] == "A second model." and found[1]["facts"] == ["Reads two numbers."]
+    assert load_models(tmp_path).meta["model1"]["cut_drop"] == 0.2
+    models = load_models(tmp_path, "other_1.0")
+    assert models.m1.feature_names == ("b", "a")
+    assert models.meta["model1"]["cut_drop"] == 0.3 and models.meta["model1"]["name"] == "Other 1.0"
+    assert models.meta["model2"] == META["model2"] and models.meta["veto_mode"] == "soft"
+    assert load_models(tmp_path, "base").m1.feature_names == ("a", "b")
+
+
+def test_broken_model_descriptions_are_left_out(tmp_path):
+    (tmp_path / "ml_meta.json").write_text(json.dumps(META))
+    _write_model(tmp_path)
+    (tmp_path / "ml_model_bad.json").write_text("{not json")
+    _second_model(tmp_path, "Has Spaces")
+    _second_model(tmp_path, "base")
+    _second_model(tmp_path, "elsewhere", model1={"file": "../m1b.txt", "features": ["b", "a"]})
+    assert [c["id"] for c in model_choices(tmp_path)] == ["base"]
+    missing = load_models(tmp_path, "nothing_here")
+    assert missing.m1 is None and any("nothing_here" in p for p in missing.problems)
+
+
+def test_solo_comes_with_its_planet_models(tmp_path):
+    assert models_folder(tmp_path) == BUNDLED_DIR
+    meta = json.loads((BUNDLED_DIR / "ml_meta.json").read_text(encoding="utf-8"))
+    choices = model_choices(BUNDLED_DIR)
+    assert [(c["id"], c["name"]) for c in choices] == [
+        ("base", "Base"),
+        ("astrascout_1.0", "AstraScout 1.0"),
+    ]
+    assert choices[1]["about"] and choices[1]["facts"]
+    for block in (meta["model1"], meta["model2"], choices[1]["model1"]):
+        data = (BUNDLED_DIR / block["file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == block["sha256"], block["file"]
+    for choice, n_inputs in (("base", 142), ("astrascout_1.0", 271)):
+        models = load_models(BUNDLED_DIR, choice)
+        assert models.problems == [] and models.m1 is not None and models.m2 is not None
+        assert len(models.m1.feature_names) == n_inputs
+        scores = models.m1.predict(np.full((2, n_inputs), np.nan))
+        assert np.all((scores >= 0.0) & (scores <= 1.0))
+    shape = models.m2.predict(np.zeros((1, 2, 201), np.float32), np.zeros((1, 2, 401), np.float32))
+    assert shape.shape == (1,) and 0.0 <= float(shape[0]) <= 1.0
+
+
+def test_model_files_in_the_data_folder_are_used_instead(tmp_path):
+    own = tmp_path / "models" / "phase4"
+    own.mkdir(parents=True)
+    assert models_folder(tmp_path) == BUNDLED_DIR
+    (own / "ml_meta.json").write_text(json.dumps(META))
+    assert models_folder(tmp_path) == own
+    assert rank_mod.model_dir(SimpleNamespace(data=SimpleNamespace(root=tmp_path))) == own
+
+
+def test_a_run_is_scored_with_the_model_it_remembers(tmp_path, monkeypatch):
+    folder = tmp_path / "models" / "phase4"
+    folder.mkdir(parents=True)
+    (folder / "ml_meta.json").write_text(json.dumps(META))
+    _write_model(folder)
+    _second_model(folder)
+    root = _run_folder(tmp_path)
+    assert run_model(root) is None
+    with pytest.raises(ValueError):
+        remember_run_model(root, folder, "nothing_here")
+    assert run_model(root) is None
+    assert remember_run_model(root, folder, "other_1.0") == "Other 1.0"
+    assert run_model(root) == "other_1.0"
+
+    asked = []
+
+    def fake_load(directory, choice=None):
+        asked.append((Path(directory), choice))
+        models = _models(tmp_path)
+        models.m1 = SimpleNamespace(
+            feature_names=("a", "b"),
+            predict=lambda x: np.array([0.05, 0.05]),
+            contributions=lambda x: np.zeros((x.shape[0], 3)),
+        )
+        return models
+
+    monkeypatch.setattr(rank_mod, "load_models", fake_load)
+    monkeypatch.setattr(rank_mod, "_shape_scores", lambda *a, **k: (np.array([0.5, 0.5]), {}))
+    _with_features(monkeypatch, {"a": [0.2, 0.2], "b": [0.0, 0.0]})
+    cfg = SimpleNamespace(data=SimpleNamespace(root=tmp_path))
+    rank_run(root, cfg)
+    assert asked == [(folder, "other_1.0")]
+    assert remember_run_model(root, folder, "base") == "Base" and run_model(root) == "base"
+    (folder / "m1b.txt").unlink()
+    with pytest.raises(ValueError):
+        remember_run_model(root, folder, "other_1.0")
+    assert run_model(root) == "base"
+    (root / "ml_model.json").write_text("{not json")
+    assert run_model(root) is None
 
 
 def _run_folder(tmp_path: Path, with_b: bool = True) -> Path:
